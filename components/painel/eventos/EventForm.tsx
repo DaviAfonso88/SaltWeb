@@ -178,7 +178,14 @@ export function EventForm({ event, modelLocked }: { event?: EventFormValues; mod
         </div>
         <TextField name="locationName" label="Nome do local (opcional)" defaultValue={event?.locationName} maxLength={120} />
         <TextField name="locationAddress" label="Endereço (opcional)" defaultValue={event?.locationAddress} maxLength={250} />
-        <TextField name="locationMapUrl" label="Link do mapa (opcional)" type="url" defaultValue={event?.locationMapUrl} errors={errors?.locationMapUrl} />
+        <TextField
+          name="locationMapUrl"
+          label="Link do mapa (opcional)"
+          type="url"
+          defaultValue={event?.locationMapUrl}
+          hint="Cole o link de compartilhar do Google Maps ou o código de “Incorporar um mapa” (este mostra o mapa na página do evento)."
+          errors={errors?.locationMapUrl}
+        />
       </Section>
 
       <Section title="Imagem">

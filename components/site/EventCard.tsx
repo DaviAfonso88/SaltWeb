@@ -4,6 +4,7 @@ import Link from "next/link";
 
 import { ButtonLink } from "@/components/site/ButtonLink";
 import { Tag } from "@/components/site/Tag";
+import { resolveEventMap } from "@/lib/events/map";
 import { isRegistrationOpen } from "@/lib/events/status";
 import type { PublicEvent } from "@/lib/events/queries";
 import { describeEventDates } from "@/lib/format";
@@ -25,6 +26,7 @@ export function FeaturedEventCard({ event, now }: { event: PublicEvent; now: Dat
   const dates = describeEventDates(event.startsAt, event.endsAt);
   const open = isRegistrationOpen(event, now);
   const location = [event.locationName, event.locationAddress].filter(Boolean).join(" — ");
+  const map = resolveEventMap(event);
 
   return (
     <article className="flex flex-wrap overflow-hidden rounded-xl border border-line bg-white">
@@ -70,8 +72,8 @@ export function FeaturedEventCard({ event, now }: { event: PublicEvent; now: Dat
           <ButtonLink href={`/eventos/${event.slug}`} icon="next">
             {open ? "Fazer inscrição" : "Ver detalhes"}
           </ButtonLink>
-          {event.locationMapUrl ? (
-            <ButtonLink href={event.locationMapUrl} variant="secondary" icon="external">
+          {map ? (
+            <ButtonLink href={map.linkUrl} variant="secondary" icon="external">
               Como chegar
             </ButtonLink>
           ) : null}
