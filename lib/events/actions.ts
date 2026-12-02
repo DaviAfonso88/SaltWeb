@@ -15,6 +15,7 @@ import { getFormModel } from "@/lib/forms/registry";
 import { slugify } from "@/lib/text";
 
 import { deleteImage, storeImage, validateImage } from "./images";
+import { extractMapUrl } from "./map";
 
 const optionalText = (max: number) =>
   z
@@ -25,13 +26,19 @@ const optionalText = (max: number) =>
     .transform((v) => (v ? v : null));
 
 /** Só http(s): evita `javascript:` e similares em links exibidos publicamente. */
-const optionalUrl = z
-  .string()
-  .trim()
-  .max(500)
-  .optional()
-  .transform((v) => (v ? v : null))
-  .refine((v) => v === null || /^https?:\/\//i.test(v), "Use um link que comece com http:// ou https://.");
+const urlWithin = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max, "O link é longo demais.")
+    .optional()
+    .transform((v) => (v ? v : null))
+    .refine((v) => v === null || /^https?:\/\//i.test(v), "Use um link que comece com http:// ou https://.");
+
+const optionalUrl = urlWithin(500);
+
+/** Links de incorporar mapa são longos e costumam ser colados com o `<iframe>` em volta. */
+const optionalMapUrl = z.preprocess((v) => (typeof v === "string" ? extractMapUrl(v) : v), urlWithin(2000));
 
 const field = (formData: FormData, key: string) => {
   const value = formData.get(key);
@@ -52,7 +59,7 @@ const eventSchema = z.object({
   endsAt: z.string().optional(),
   locationName: optionalText(120),
   locationAddress: optionalText(250),
-  locationMapUrl: optionalUrl,
+  locationMapUrl: optionalMapUrl,
   imageAlt: optionalText(200),
   category: optionalText(40),
   externalUrl: optionalUrl,

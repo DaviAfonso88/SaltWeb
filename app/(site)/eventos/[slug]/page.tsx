@@ -9,6 +9,7 @@ import { EventRegistration } from "@/components/forms/EventRegistration";
 import { ButtonLink } from "@/components/site/ButtonLink";
 import { Tag } from "@/components/site/Tag";
 import { getPublicEventBySlug } from "@/lib/events/queries";
+import { resolveEventMap } from "@/lib/events/map";
 import { isRegistrationOpen, paragraphs } from "@/lib/events/status";
 import { describeEventDates } from "@/lib/format";
 import { getFestaAvailability } from "@/lib/forms/availability";
@@ -37,6 +38,7 @@ export default async function EventPage({ params }: Params) {
   const open = isRegistrationOpen(event);
   const availability = event.formModel === "festa" ? await getFestaAvailability(event.id, event.formConfig) : undefined;
   const location = [event.locationName, event.locationAddress].filter(Boolean).join(" — ");
+  const map = resolveEventMap(event);
 
   return (
     <article>
@@ -90,8 +92,8 @@ export default async function EventPage({ params }: Params) {
                     {event.externalLabel || "Saiba mais"}
                   </ButtonLink>
                 ) : null}
-                {event.locationMapUrl ? (
-                  <ButtonLink href={event.locationMapUrl} variant="secondary" icon="external">
+                {map ? (
+                  <ButtonLink href={map.linkUrl} variant="secondary" icon="external">
                     Como chegar
                   </ButtonLink>
                 ) : null}
@@ -126,6 +128,26 @@ export default async function EventPage({ params }: Params) {
                   <p key={i}>{p}</p>
                 ))}
               </div>
+            </div>
+          </div>
+        </section>
+      ) : null}
+
+      {map?.embedUrl ? (
+        <section aria-labelledby="como-chegar" className="pb-[clamp(56px,7vw,96px)]">
+          <div className="container-site">
+            <h2 id="como-chegar" className="mb-4 font-display text-[clamp(24px,2.4vw,30px)] font-semibold leading-tight tracking-[-0.015em]">
+              Como chegar
+            </h2>
+            <div className="overflow-hidden rounded-xl border border-line bg-[#efede9]">
+              <iframe
+                src={map.embedUrl}
+                title={`Mapa: ${event.locationName ?? event.title}`}
+                loading="lazy"
+                referrerPolicy="no-referrer-when-downgrade"
+                allowFullScreen
+                className="block h-[clamp(300px,40vw,420px)] w-full border-0"
+              />
             </div>
           </div>
         </section>
