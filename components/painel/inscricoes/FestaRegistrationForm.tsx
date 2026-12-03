@@ -91,6 +91,7 @@ export function FestaRegistrationForm(props: Props) {
   // Pagamento aparece se o evento oferece ou se esta inscrição já tinha.
   const showValue =
     config.aceitaValor || (props.mode === "editar" && (props.initial.contribuicao === "valor" || props.initial.contribuicao === "ambos"));
+  const showNoContribution = config.aceitaNaoContribuir || (props.mode === "editar" && props.initial.observacao === "nao_consigo");
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -227,7 +228,7 @@ export function FestaRegistrationForm(props: Props) {
                   { value: "ambos", label: "Itens e pagamento" },
                 ]
               : []),
-            { value: "nenhuma", label: "Não consegue contribuir" },
+            ...(showNoContribution ? [{ value: "nenhuma", label: "Não consegue contribuir" }] : []),
           ]}
           errors={errors.tipoContribuicao ?? errors.observacao}
         />

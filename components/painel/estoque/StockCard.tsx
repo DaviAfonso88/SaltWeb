@@ -51,7 +51,17 @@ export function PeopleList({ people }: { people: StockPerson[] }) {
 }
 
 /** Um item (ou as vagas em valor): quanto resta e quem escolheu. */
-export function StockCard({ title, line, people }: { title: string; line: StockLine<unknown>; people: StockPerson[] }) {
+export function StockCard({
+  title,
+  line,
+  people,
+  action,
+}: {
+  title: string;
+  line: StockLine<unknown>;
+  people: StockPerson[];
+  action?: React.ReactNode;
+}) {
   const { quantidade, usado, restante, excedente } = line;
   const percent = quantidade ? Math.min(100, Math.round((usado / quantidade) * 100)) : usado ? 100 : 0;
 
@@ -76,6 +86,8 @@ export function StockCard({ title, line, people }: { title: string; line: StockL
       <div aria-hidden className="mt-3 h-2 overflow-hidden rounded-full bg-muted ring-1 ring-inset ring-border">
         <div className={cn("h-full rounded-full", excedente ? "bg-destructive" : "bg-primary")} style={{ width: `${percent}%` }} />
       </div>
+
+      {action ? <div className="mt-3">{action}</div> : null}
 
       <div className="mt-2">
         {people.length ? <PeopleList people={people} /> : <p className="pt-2 text-sm text-text-3">Ninguém escolheu ainda.</p>}

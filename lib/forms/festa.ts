@@ -32,6 +32,8 @@ export const MAX_UNITS = 999;
 const festaFields = z.object({
   /** Mostra no formulário a opção de contribuir com pagamento. */
   aceitaValor: z.boolean().default(true),
+  /** Mostra no formulário a opção "Não consigo contribuir agora". */
+  aceitaNaoContribuir: z.boolean().default(true),
   valorContribuicaoCentavos: z.number().int().min(0),
   vagasContribuicao: z.number().int().min(0),
   /** Cobra o valor de cada pessoa (titular e acompanhantes), e não por inscrição. */
@@ -154,6 +156,9 @@ const buildAnswersSchema = (config: FestaConfig) => {
       if (new Set(companions.map((c) => normalizeKey(c.nome))).size !== companions.length) {
         issue("acompanhantes", "Há acompanhantes com o mesmo nome. Use o nome completo.");
       }
+      if (d.observacao === "nao_consigo" && !config.aceitaNaoContribuir) {
+        issue("observacao", "Este evento pede uma contribuição para a inscrição.");
+      }
       if (d.observacao === "normal") {
         if (!d.tipoContribuicao) issue("tipoContribuicao", "Selecione o tipo de contribuição.");
         else if (!config.aceitaValor && d.tipoContribuicao !== "alimento") {
@@ -186,6 +191,7 @@ export const festaModel = defineModel({
   configSchema: festaConfigSchema,
   defaultConfig: (): FestaConfig => ({
     aceitaValor: true,
+    aceitaNaoContribuir: true,
     valorContribuicaoCentavos: 4000,
     vagasContribuicao: 10,
     valorPorPessoa: false,

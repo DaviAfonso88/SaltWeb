@@ -109,6 +109,20 @@ export function FestaForm({ event, availability: initialAvailability, onOutcome 
     );
   }
 
+  // Sem a opção de não contribuir e sem nada para escolher, não há como concluir a inscrição.
+  const nothingLeft =
+    !config.aceitaNaoContribuir &&
+    availability.itens.every((i) => i.restante <= 0) &&
+    !(config.aceitaValor && availability.vagasContribuicao > 0);
+  if (nothingLeft) {
+    return (
+      <FormCard role="status">
+        <h2 className="font-display text-2xl font-semibold tracking-[-0.015em]">Contribuições esgotadas</h2>
+        <p className="mt-2 text-text-2">Tudo o que este evento precisava já foi escolhido. Fale com a equipe da juventude ou volte mais tarde.</p>
+      </FormCard>
+    );
+  }
+
   const people = 1 + draft.acompanhantes.length;
   const maxCompanions = spots === null ? config.maxAcompanhantes : Math.min(config.maxAcompanhantes, spots - 1);
   const hasCompanionStep = config.maxAcompanhantes > 0;
@@ -238,17 +252,19 @@ export function FestaForm({ event, availability: initialAvailability, onOutcome 
       ) : null}
 
       <FormSection step={hasCompanionStep ? 3 : 2} title="Contribuição">
-        <ChoiceCards
-          name="observacao"
-          legend="Observação"
-          value={draft.observacao}
-          onChange={(observacao) => patch({ observacao })}
-          options={[
-            { value: "normal", label: "Posso contribuir" },
-            { value: "nao_consigo", label: "Não consigo contribuir agora", hint: "Sem problema, venha mesmo assim." },
-          ]}
-          errors={err.observacao}
-        />
+        {config.aceitaNaoContribuir ? (
+          <ChoiceCards
+            name="observacao"
+            legend="Observação"
+            value={draft.observacao}
+            onChange={(observacao) => patch({ observacao })}
+            options={[
+              { value: "normal", label: "Posso contribuir" },
+              { value: "nao_consigo", label: "Não consigo contribuir agora", hint: "Sem problema, venha mesmo assim." },
+            ]}
+            errors={err.observacao}
+          />
+        ) : null}
 
         {draft.observacao === "normal" ? (
           <>

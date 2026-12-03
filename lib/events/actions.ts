@@ -1,6 +1,6 @@
 "use server";
 
-import { and, count, eq, ne } from "drizzle-orm";
+import { and, count, eq, ne, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
@@ -11,6 +11,7 @@ import { expireTag, TAGS } from "@/lib/cache-tags";
 import { getDb } from "@/lib/db";
 import { eventExpenses, events, participants, registrations } from "@/lib/db/schema";
 import { fromSaoPauloInput } from "@/lib/format";
+import { festaConfigSchema, MAX_UNITS } from "@/lib/forms/festa";
 import { getFormModel } from "@/lib/forms/registry";
 import { slugify } from "@/lib/text";
 
@@ -306,6 +307,67 @@ export async function setRegistrationOpen(eventId: string, open: boolean): Promi
   expireTag(TAGS.eventos);
   revalidatePath("/painel/eventos");
   return ok(undefined, open ? "Inscrições abertas." : "Inscrições encerradas.");
+}
+
+const restockSchema = z.object({
+  eventId: z.string().uuid(),
+  item: z.string().min(1).max(60),
+  unidades: z
+    .number({ message: "Informe quantas unidades entraram." })
+    .int("Use um número inteiro.")
+    .min(1, "Informe ao menos 1 unidade.")
+    .max(MAX_UNITS, `No máximo ${MAX_UNITS} por vez.`),
+});
+
+/**
+ * Soma unidades a um item da Confraternização. O que resta continua sendo calculado das inscrições,
+ * então a baixa automática segue valendo para as próximas.
+ */
+export async function restockFestaItem(input: z.input<typeof restockSchema>): Promise<ActionResult> {
+  const auth = await authorizeAction("eventos.gerenciar");
+  if (!auth.ok) return auth.result;
+
+  const parsed = restockSchema.safeParse(input);
+  if (!parsed.success) return fromZodError(parsed.error);
+  const { eventId, item, unidades } = parsed.data;
+
+  const db = getDb();
+  const result = await db.transaction(async (tx): Promise<ActionResult<{ title: string; slug: string; from: number; to: number }>> => {
+    // Mesma trava das inscrições: o estoque não muda no meio de uma conferência de vagas.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${eventId}))`);
+    const [event] = await tx.select().from(events).where(eq(events.id, eventId)).limit(1).for("update");
+    if (!event || event.formModel !== "festa") return fail("Evento de confraternização não encontrado.");
+    const config = festaConfigSchema.safeParse(event.formConfig);
+    if (!config.success) return fail("O formulário do evento está inválido. Abra o evento e salve novamente.");
+    const current = config.data.itens.find((i) => i.nome === item);
+    if (!current) return fail("Este item não está mais no formulário do evento. Recarregue a página.");
+
+    const to = current.quantidade + unidades;
+    const itens = config.data.itens.map((i) => (i.nome === item ? { ...i, quantidade: to } : i));
+    // A versão sobe para uma edição do evento aberta em outra aba não desfazer o reabastecimento.
+    await tx
+      .update(events)
+      .set({ formConfig: { ...event.formConfig, itens }, version: event.version + 1, updatedAt: new Date() })
+      .where(eq(events.id, eventId));
+    return ok({ title: event.title, slug: event.slug, from: current.quantidade, to });
+  });
+  if (!result.ok) return result;
+
+  const { title, slug, from, to } = result.data!;
+  await logAudit({
+    actor: auth.user,
+    action: "event.restock",
+    entityType: "event",
+    entityId: eventId,
+    summary: `Estoque reabastecido em "${title}": ${item} de ${from} para ${to}`,
+    metadata: { item, added: unidades, from, to },
+  });
+  expireTag(TAGS.eventos);
+  revalidatePath("/painel");
+  revalidatePath("/painel/estoque");
+  revalidatePath("/painel/eventos");
+  revalidatePath(`/eventos/${slug}`);
+  return ok(undefined, `${item}: total agora é ${to}.`);
 }
 
 export async function deleteEvent(eventId: string): Promise<ActionResult> {

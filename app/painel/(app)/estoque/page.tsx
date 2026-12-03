@@ -4,6 +4,7 @@ import { z } from "zod";
 import { DataTable, type Column } from "@/components/painel/DataTable";
 import { EmptyState } from "@/components/painel/EmptyState";
 import { ReminderButton } from "@/components/painel/estoque/ReminderButton";
+import { RestockButton } from "@/components/painel/estoque/RestockButton";
 import { PeopleList, StockCard, type StockPerson } from "@/components/painel/estoque/StockCard";
 import { PageHeader } from "@/components/painel/PageHeader";
 import { REGISTRATION_STATUS, StatusBadge } from "@/components/painel/StatusBadge";
@@ -36,6 +37,8 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
   // Quem entra só pelo estoque não vê pagamentos nem a ficha da inscrição; telefone é permissão à parte.
   const fullAccess = can(user, "inscricoes.ver");
   const canContact = fullAccess || can(user, "estoque.contatos");
+  // Reabastecer muda o formulário do evento.
+  const canRestock = can(user, "eventos.gerenciar");
   const sp = await searchParams;
 
   const events = await listFestaEvents();
@@ -255,7 +258,13 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
                     </h2>
                     <ul className="grid items-start gap-3 xl:grid-cols-2">
                       {items.map((item) => (
-                        <StockCard key={item.nome} title={item.nome} line={item} people={item.escolhas.map((c) => asStockPerson(c))} />
+                        <StockCard
+                          key={item.nome}
+                          title={item.nome}
+                          line={item}
+                          people={item.escolhas.map((c) => asStockPerson(c))}
+                          action={canRestock ? <RestockButton eventId={event.id} item={item.nome} quantidade={item.quantidade} usado={item.usado} /> : undefined}
+                        />
                       ))}
                     </ul>
                   </section>
