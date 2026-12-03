@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  CalendarCheck,
   CalendarDays,
   ChevronDown,
   ClipboardList,
@@ -12,6 +13,7 @@ import {
   Menu,
   Package,
   ScrollText,
+  Search,
   Settings,
   ShieldCheck,
   Receipt,
@@ -21,7 +23,7 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useId, useState } from "react";
 
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -35,6 +37,7 @@ export type NavIcon =
   | "gastos"
   | "eventos"
   | "participantes"
+  | "presenca"
   | "devocionais"
   | "mensagens"
   | "visitantes"
@@ -49,6 +52,8 @@ export type NavItem = {
   label: string;
   icon: NavIcon;
   badge?: number;
+  /** O que o número do aviso conta (leitor de tela). */
+  badgeLabel?: string;
   children?: NavItem[];
 };
 
@@ -59,6 +64,7 @@ const ICONS: Record<NavIcon, React.ComponentType<{ className?: string; "aria-hid
   gastos: Receipt,
   eventos: CalendarDays,
   participantes: HeartPulse,
+  presenca: CalendarCheck,
   devocionais: BookOpen,
   mensagens: Mail,
   visitantes: UserPlus,
@@ -83,7 +89,9 @@ function EntryContent({ item }: { item: NavItem }) {
       <span className="flex-1 text-left">{item.label}</span>
       {item.badge ? (
         <span className="rounded-full bg-primary px-2 py-0.5 text-xs font-semibold text-primary-foreground">
-          <span className="sr-only">{item.badge} novas</span>
+          <span className="sr-only">
+            {item.badge} {item.badgeLabel}
+          </span>
           <span aria-hidden>{item.badge}</span>
         </span>
       ) : null}
@@ -181,18 +189,50 @@ function NavList({ items, onNavigate }: { items: NavItem[]; onNavigate?: () => v
   );
 }
 
+/** Procura uma pessoa ou um evento em todas as áreas que o papel permite ver. */
+function SearchBox({ onNavigate }: { onNavigate?: () => void }) {
+  const router = useRouter();
+  const id = useId();
+  return (
+    <form
+      role="search"
+      action="/painel/busca"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const q = String(new FormData(e.currentTarget).get("q") ?? "").trim();
+        if (q.length < 2) return;
+        e.currentTarget.reset();
+        onNavigate?.();
+        router.push(`/painel/busca?q=${encodeURIComponent(q)}`);
+      }}
+      className="flex gap-1"
+    >
+      <label htmlFor={id} className="sr-only">
+        Buscar nome, telefone ou evento
+      </label>
+      <input id={id} name="q" type="search" minLength={2} maxLength={100} placeholder="Nome ou telefone" className="min-h-11 w-full min-w-0 rounded-xl border border-input bg-background px-3 text-sm" />
+      <button type="submit" aria-label="Buscar" className="inline-flex size-11 shrink-0 items-center justify-center rounded-xl hover:bg-muted">
+        <Search className="size-4" aria-hidden />
+      </button>
+    </form>
+  );
+}
+
 function SidebarBody({
   items,
   user,
+  search,
   onNavigate,
 }: {
   items: NavItem[];
   user: { name: string; roleName: string };
+  search: boolean;
   onNavigate?: () => void;
 }) {
   return (
     <div className="flex h-full flex-col gap-6">
       <Image src="/images/salt-logo-ink.png" alt="Juventude SALT" width={120} height={36} className="h-8 w-auto self-start" />
+      {search ? <SearchBox onNavigate={onNavigate} /> : null}
       <div className="flex-1 overflow-y-auto">
         <NavList items={items} onNavigate={onNavigate} />
       </div>
@@ -223,13 +263,13 @@ function SidebarBody({
   );
 }
 
-export function Sidebar({ items, user }: { items: NavItem[]; user: { name: string; roleName: string } }) {
+export function Sidebar({ items, user, search }: { items: NavItem[]; user: { name: string; roleName: string }; search: boolean }) {
   const [open, setOpen] = useState(false);
 
   return (
     <>
       <aside className="sticky top-0 hidden h-screen w-64 shrink-0 border-r border-border bg-card p-4 lg:block">
-        <SidebarBody items={items} user={user} />
+        <SidebarBody items={items} user={user} search={search} />
       </aside>
 
       <div className="sticky top-0 z-30 flex items-center justify-between border-b border-border bg-card px-4 py-2 lg:hidden">
@@ -246,7 +286,7 @@ export function Sidebar({ items, user }: { items: NavItem[]; user: { name: strin
           </SheetTrigger>
           <SheetContent side="left" className="w-72 bg-card p-4">
             <SheetTitle className="sr-only">Menu do painel</SheetTitle>
-            <SidebarBody items={items} user={user} onNavigate={() => setOpen(false)} />
+            <SidebarBody items={items} user={user} search={search} onNavigate={() => setOpen(false)} />
           </SheetContent>
         </Sheet>
       </div>

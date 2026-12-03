@@ -73,6 +73,19 @@ export async function authorizeAction(
   return { ok: true, user };
 }
 
+/** Server Actions liberadas por qualquer uma das permissões. */
+export async function authorizeAnyAction(
+  permissions: Permission[],
+): Promise<{ ok: true; user: SessionUser } | { ok: false; result: ActionResult<never> }> {
+  const auth = await authorizeAction([]);
+  if (!auth.ok) return auth;
+  if (!canAny(auth.user, permissions)) {
+    await audit(auth.user, permissions, "uma ação do painel");
+    return { ok: false, result: fail("Você não tem permissão para esta ação.") };
+  }
+  return auth;
+}
+
 /** Route Handlers: 401/403 JSON sem detalhes do recurso. */
 export async function authorizeRoute(
   permission: Permission | Permission[],

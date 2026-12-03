@@ -25,6 +25,8 @@ type Props = {
   confirmLabel?: string;
   /** Exige digitar exatamente este texto para habilitar a confirmação. */
   requireText?: string;
+  /** Vermelho só para o que apaga ou tira algo de alguém; o que dá para desfazer usa `default`. */
+  tone?: "destructive" | "default";
   onConfirm: () => Promise<ActionResult<unknown> | void>;
 };
 
@@ -34,6 +36,7 @@ export function ConfirmDialog({
   description,
   confirmLabel = "Confirmar",
   requireText,
+  tone = "destructive",
   onConfirm,
 }: Props) {
   const [open, setOpen] = useState(false);
@@ -85,7 +88,7 @@ export function ConfirmDialog({
           <AlertDialogCancel className="min-h-11" disabled={pending}>
             Cancelar
           </AlertDialogCancel>
-          <Button variant="destructive" className="min-h-11" onClick={run} disabled={blocked || pending}>
+          <Button variant={tone} className="min-h-11" onClick={run} disabled={blocked || pending}>
             {pending ? "Aguarde…" : confirmLabel}
           </Button>
         </AlertDialogFooter>

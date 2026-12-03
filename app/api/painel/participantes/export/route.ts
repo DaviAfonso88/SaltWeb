@@ -15,6 +15,8 @@ const querySchema = z.object({
   igreja: z.string().max(160).optional(),
   cidade: z.string().max(120).optional(),
   sexo: z.enum(["M", "F"]).optional(),
+  pendente: z.enum(["1"]).optional(),
+  canceladas: z.enum(["1"]).optional(),
   saude: z.enum(["1"]).optional(),
 });
 
@@ -25,7 +27,7 @@ export async function GET(request: Request) {
   const params = Object.fromEntries([...new URL(request.url).searchParams].filter(([, v]) => v !== ""));
   const parsed = querySchema.safeParse(params);
   if (!parsed.success) return NextResponse.json({ error: "Parâmetros inválidos." }, { status: 400 });
-  const { evento, formato, q, igreja, cidade, sexo, saude } = parsed.data;
+  const { evento, formato, q, igreja, cidade, sexo, pendente, canceladas, saude } = parsed.data;
 
   // Saúde só vai na exportação com pedido explícito e permissão própria.
   if (saude && !can(auth.user, "participantes.saude.ver")) {
@@ -33,8 +35,12 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Sem permissão para exportar dados de saúde." }, { status: 403 });
   }
 
-  const table = await buildParticipantExport({ eventId: evento, q, church: igreja, city: cidade, sex: sexo }, saude ? auth.user : null);
-  if (!table) return NextResponse.json({ error: "Acampamento não encontrado." }, { status: 404 });
+  // Os mesmos filtros da tela: o arquivo nunca leva mais gente do que a lista mostra.
+  const table = await buildParticipantExport(
+    { eventId: evento, q, church: igreja, city: cidade, sex: sexo, pendingGuardian: Boolean(pendente), cancelled: Boolean(canceladas) },
+    saude ? auth.user : null,
+  );
+  if (!table) return NextResponse.json({ error: "Evento não encontrado." }, { status: 404 });
 
   await logAudit({
     actor: auth.user,
@@ -42,7 +48,7 @@ export async function GET(request: Request) {
     entityType: "event",
     entityId: evento,
     summary: `Exportação ${formato.toUpperCase()} de participantes: ${table.title} (${table.rows.length} linhas${table.includesHealth ? ", com dados de saúde" : ""})`,
-    metadata: { formato, incluiuSaude: table.includesHealth, linhas: table.rows.length, filtros: { q: q ?? null, igreja: igreja ?? null, cidade: cidade ?? null, sexo: sexo ?? null } },
+    metadata: { formato, incluiuSaude: table.includesHealth, linhas: table.rows.length, filtros: { q: q ?? null, igreja: igreja ?? null, cidade: cidade ?? null, sexo: sexo ?? null, semResponsavel: Boolean(pendente), canceladas: Boolean(canceladas) } },
   });
 
   const filename = `participantes-${table.slug}-${todayInSaoPaulo()}${table.includesHealth ? "-saude" : ""}.${formato}`;

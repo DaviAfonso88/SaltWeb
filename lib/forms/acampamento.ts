@@ -1,7 +1,9 @@
 import { z } from "zod";
 
-import { calculateAge, formatCurrency, todayInSaoPaulo } from "@/lib/format";
+import { calculateAge, formatCurrency } from "@/lib/format";
+import { receivedCents } from "@/lib/registrations/payment";
 
+import { birthDateField, birthDateProblem } from "./birth-date";
 import { EMPTY_FICHA, fichaConfigSchema } from "./ficha-config";
 import { defineModel, type Installment } from "./types";
 
@@ -29,14 +31,13 @@ export const acampamentoConfigSchema = z.object({
   permitirCredito: z.boolean(),
   /** Parcelas no cartão (1 = à vista no cartão). Eventos antigos, sem o campo, usam 1. */
   parcelasCredito: z.number().int().min(1).max(12).default(1),
+  /** Primeiro vencimento (AAAA-MM-DD); as parcelas seguintes vencem mês a mês. Vazio = sem vencimento automático. */
+  primeiroVencimento: z.union([z.literal(""), z.string().date("Data inválida.")]).default(""),
   // Ficha de saúde editável por evento; eventos antigos (sem `ficha`) usam os textos padrão.
   ficha: fichaConfigSchema.prefault({}),
 });
 
 export type AcampamentoConfig = z.infer<typeof acampamentoConfigSchema>;
-
-/** Idade mínima aceita na inscrição. */
-const MIN_AGE = 10;
 
 const MONTHS = [
   "janeiro", "fevereiro", "março", "abril", "maio", "junho",
@@ -77,7 +78,7 @@ const buildAnswersSchema = (config: AcampamentoConfig) =>
   z
     .object({
       // A idade é calculada no servidor a partir da data de nascimento (que não fica nas respostas).
-      dataNascimento: z.string().regex(DATE, "Informe a data de nascimento."),
+      dataNascimento: birthDateField,
       igreja: z.string().trim().min(2, "Informe a igreja.").max(100),
       cidade: z.string().trim().min(2, "Informe a cidade.").max(100),
       dupla: z.enum(["nao", "irmao", "conjuge"]),
@@ -89,13 +90,8 @@ const buildAnswersSchema = (config: AcampamentoConfig) =>
     .superRefine((data, ctx) => {
       const issue = (path: string, message: string) => ctx.addIssue({ code: "custom", path: [path], message });
 
-      const born = new Date(`${data.dataNascimento}T00:00:00Z`);
-      if (Number.isNaN(born.getTime()) || born.toISOString().slice(0, 10) !== data.dataNascimento || data.dataNascimento > todayInSaoPaulo()) {
-        issue("dataNascimento", "Data de nascimento inválida.");
-      } else {
-        const age = calculateAge(data.dataNascimento);
-        if (age < MIN_AGE || age > 99) issue("dataNascimento", age < MIN_AGE ? `A idade mínima é ${MIN_AGE} anos.` : "Data de nascimento inválida.");
-      }
+      const birth = birthDateProblem(data.dataNascimento);
+      if (birth) issue("dataNascimento", birth);
 
       if (data.dupla === "nao") {
         if (data.quantidadePessoas !== 1) issue("quantidadePessoas", "Inscrição individual é para 1 pessoa.");
@@ -133,6 +129,7 @@ export const acampamentoModel = defineModel({
     parcelasCarne: 6,
     permitirCredito: true,
     parcelasCredito: 1,
+    primeiroVencimento: "",
     ficha: EMPTY_FICHA,
   }),
   answersSchema: buildAnswersSchema,
@@ -174,5 +171,6 @@ export const acampamentoModel = defineModel({
       header: "Parcelas pagas",
       value: (_a, p) => (p?.parcelas?.length ? `${p.parcelas.filter((i) => i.pago).length}/${p.parcelas.length}` : ""),
     },
+    { key: "recebido", header: "Recebido", value: (_a, p) => (p ? formatCurrency((p.parcelas ?? []).reduce((sum, i) => sum + receivedCents(i), 0)) : "") },
   ],
 });

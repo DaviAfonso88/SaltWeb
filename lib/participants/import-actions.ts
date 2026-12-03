@@ -9,6 +9,7 @@ import { logAudit } from "@/lib/audit";
 import { authorizeAction, can } from "@/lib/auth/guard";
 import { getDb, type Db, type Tx } from "@/lib/db";
 import { events, importBatches, importMappings, participantGuardians, participantHealth, participantNotes, participants } from "@/lib/db/schema";
+import { hasFicha } from "@/lib/forms/ficha-config";
 import { recordHistory } from "@/lib/history";
 import { normalizeKey, onlyDigits, phoneKey } from "@/lib/text";
 
@@ -45,14 +46,14 @@ function sanitizeMapping(headers: string[], mapping: ColumnMapping): ColumnMappi
 
 async function getCampEvent(db: Db | Tx, eventId: string) {
   const [event] = await db.select({ id: events.id, title: events.title, formModel: events.formModel }).from(events).where(eq(events.id, eventId)).limit(1);
-  return event?.formModel === "acampamento" ? event : null;
+  return hasFicha(event?.formModel) ? event : null;
 }
 
 type Row =
   | { row: number; kind: "invalid"; reason: string; name?: string }
   | { row: number; kind: "ok"; record: ImportRecord; outcome: MatchOutcome };
 
-/** Lê, valida e classifica cada linha contra os cadastros do acampamento (e contra linhas anteriores do arquivo). */
+/** Lê, valida e classifica cada linha contra os cadastros do evento (e contra linhas anteriores do arquivo). */
 async function analyze(db: Db | Tx, eventId: string, payload: ImportPayload, mapping: ColumnMapping, canImportHealth: boolean) {
   const existing = await db
     .select({ id: participants.id, name: participants.name, cpf: participants.cpf, email: participants.email, mobile: participants.mobile, birthDate: participants.birthDate })
@@ -115,7 +116,7 @@ export async function previewImport(eventId: string, input: unknown): Promise<Ac
   const payload = parsed.data as ImportPayload;
 
   const db = getDb();
-  if (!(await getCampEvent(db, eventId))) return fail("Acampamento não encontrado.");
+  if (!(await getCampEvent(db, eventId))) return fail("Evento não encontrado.");
 
   const signature = headerSignature(payload.headers);
   const auto = autoMapColumns(payload.headers);
@@ -249,7 +250,7 @@ export async function commitImport(eventId: string, input: unknown): Promise<Act
 
   const outcome = await getDb().transaction(async (tx) => {
     const event = await getCampEvent(tx, eventId);
-    if (!event) return { error: "Acampamento não encontrado." } as const;
+    if (!event) return { error: "Evento não encontrado." } as const;
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`participants:${eventId}`}))`);
 
     // Reclassifica no servidor (nunca confia no resultado da prévia).

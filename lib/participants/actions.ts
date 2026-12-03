@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
@@ -8,7 +8,17 @@ import { fail, fromZodError, ok, type ActionResult } from "@/lib/action-result";
 import { logAudit } from "@/lib/audit";
 import { authorizeAction } from "@/lib/auth/guard";
 import { getDb, type Tx } from "@/lib/db";
-import { entityHistory, events, participantGuardians, participantHealth, participantNotes, participants, registrations } from "@/lib/db/schema";
+import {
+  entityHistory,
+  events,
+  participantCheckins,
+  participantGuardians,
+  participantHealth,
+  participantNotes,
+  participants,
+  registrations,
+} from "@/lib/db/schema";
+import { hasFicha } from "@/lib/forms/ficha-config";
 import { diffFields, recordHistory } from "@/lib/history";
 import { normalizeKey } from "@/lib/text";
 
@@ -42,7 +52,7 @@ function refresh(participantId?: string) {
 
 async function getCampEvent(tx: Tx | ReturnType<typeof getDb>, eventId: string) {
   const [event] = await tx.select({ id: events.id, title: events.title, formModel: events.formModel }).from(events).where(eq(events.id, eventId)).limit(1);
-  return event?.formModel === "acampamento" ? event : null;
+  return hasFicha(event?.formModel) ? event : null;
 }
 
 // ------------------------------------------------------------------ criar e editar
@@ -69,7 +79,7 @@ export async function createParticipant(eventId: string, input: unknown): Promis
     }
     return { id: row.id, number, title: event.title };
   });
-  if (!created) return fail("Acampamento não encontrado.");
+  if (!created) return fail("Evento não encontrado.");
 
   await logAudit({
     actor: auth.user,
@@ -296,7 +306,7 @@ export async function generateParticipantsFromRegistrations(eventId: string): Pr
     }
     return { created, linked, title: event.title };
   });
-  if (!outcome) return fail("Acampamento não encontrado.");
+  if (!outcome) return fail("Evento não encontrado.");
 
   await logAudit({
     actor: auth.user,
@@ -330,7 +340,7 @@ export async function mergeParticipants(principalId: string, otherId: string): P
     const principal = rows.find((r) => r.id === principalId);
     const other = rows.find((r) => r.id === otherId);
     if (!principal || !other) return fail("Participante não encontrado.");
-    if (principal.eventId !== other.eventId) return fail("Só é possível mesclar cadastros do mesmo acampamento.");
+    if (principal.eventId !== other.eventId) return fail("Só é possível mesclar cadastros do mesmo evento.");
 
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`participants:${principal.eventId}`}))`);
 
@@ -340,10 +350,25 @@ export async function mergeParticipants(principalId: string, otherId: string): P
     if (!principal.emergencyContact && other.emergencyContact) fill.emergencyContact = other.emergencyContact;
     if (!principal.authorizationDeclared && other.authorizationDeclared) fill.authorizationDeclared = true;
 
+    // Inscrição cancelada tira a pessoa das listas. O cadastro mesclado fica com a inscrição que vale; se nenhuma vale
+    // mas um dos dois estava nas listas (sem inscrição), ele continua nas listas.
+    const linked = [principal.registrationId, other.registrationId].filter((id) => id !== null);
+    const valid = new Set(
+      linked.length
+        ? (
+            await tx
+              .select({ id: registrations.id })
+              .from(registrations)
+              .where(and(inArray(registrations.id, linked), ne(registrations.status, "cancelled")))
+          ).map((r) => r.id)
+        : [],
+    );
+    const registrationId =
+      [principal, other].map((p) => p.registrationId).find((id) => id !== null && valid.has(id)) ??
+      (principal.registrationId && other.registrationId ? principal.registrationId : null);
     // A inscrição de origem só pode estar em um cadastro (unique): libera do outro antes.
-    const takeRegistration = !principal.registrationId && other.registrationId;
     if (other.registrationId) await tx.update(participants).set({ registrationId: null }).where(eq(participants.id, otherId));
-    if (takeRegistration) fill.registrationId = other.registrationId;
+    fill.registrationId = registrationId;
 
     await tx
       .update(participants)
@@ -364,6 +389,9 @@ export async function mergeParticipants(principalId: string, otherId: string): P
       await tx.update(participantGuardians).set({ participantId: principalId, position: position++ }).where(eq(participantGuardians.id, g.id));
     }
     await tx.update(participantNotes).set({ participantId: principalId }).where(eq(participantNotes.participantId, otherId));
+    // Chegada marcada em qualquer um dos dois vale para o cadastro que fica.
+    const [arrival] = await tx.select().from(participantCheckins).where(eq(participantCheckins.participantId, otherId)).limit(1);
+    if (arrival) await tx.insert(participantCheckins).values({ ...arrival, participantId: principalId }).onConflictDoNothing();
 
     // Ficha de saúde: une listas e completa campos vazios.
     const [pHealth] = await tx.select().from(participantHealth).where(eq(participantHealth.participantId, principalId)).limit(1);
@@ -423,7 +451,7 @@ export async function deleteParticipant(id: string): Promise<ActionResult> {
   return ok(undefined, "Participante excluído.");
 }
 
-/** Exclusão em lote: exige digitar o título exato do acampamento. Remove também fichas de saúde e histórico. */
+/** Exclusão em lote: exige digitar o título exato do evento. Remove também fichas de saúde e histórico. */
 export async function deleteAllParticipants(eventId: string, typedTitle: string): Promise<ActionResult<{ deleted: number }>> {
   const auth = await authorizeAction("participantes.excluir");
   if (!auth.ok) return auth.result;
@@ -431,8 +459,8 @@ export async function deleteAllParticipants(eventId: string, typedTitle: string)
 
   const outcome = await getDb().transaction(async (tx) => {
     const event = await getCampEvent(tx, eventId);
-    if (!event) return { error: "Acampamento não encontrado." } as const;
-    if (typedTitle.trim() !== event.title) return { error: "O título digitado não confere com o do acampamento." } as const;
+    if (!event) return { error: "Evento não encontrado." } as const;
+    if (typedTitle.trim() !== event.title) return { error: "O título digitado não confere com o do evento." } as const;
 
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`participants:${eventId}`}))`);
     await tx.execute(sql`delete from ${entityHistory} where ${entityHistory.entityType} = 'participant'

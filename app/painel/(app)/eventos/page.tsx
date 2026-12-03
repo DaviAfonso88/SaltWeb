@@ -5,7 +5,7 @@ import { DataTable, type Column } from "@/components/painel/DataTable";
 import { EmptyState } from "@/components/painel/EmptyState";
 import { EventRowActions } from "@/components/painel/eventos/EventRowActions";
 import { PageHeader } from "@/components/painel/PageHeader";
-import { StatusBadge } from "@/components/painel/StatusBadge";
+import { PUBLICATION_STATUS, StatusBadge } from "@/components/painel/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { requirePermission } from "@/lib/auth/guard";
 import { listEventsAdmin } from "@/lib/events/queries";
@@ -25,12 +25,6 @@ const FILTERS: { value: "" | Publication; label: string }[] = [
   { value: "archived", label: "Arquivados" },
 ];
 
-const PUBLICATION_LABEL: Record<Publication, { label: string; tone: "neutral" | "success" | "warning" }> = {
-  draft: { label: "Rascunho", tone: "warning" },
-  published: { label: "Publicado", tone: "success" },
-  archived: { label: "Arquivado", tone: "neutral" },
-};
-
 export default async function EventsPage({ searchParams }: { searchParams: Promise<{ situacao?: string }> }) {
   await requirePermission("eventos.gerenciar");
   const { situacao } = await searchParams;
@@ -44,7 +38,10 @@ export default async function EventsPage({ searchParams }: { searchParams: Promi
       cell: (e) => (
         <div>
           <p className="font-semibold">
-            {e.title} {e.featured && e.publication === "published" ? <StatusBadge tone="brand">Destaque</StatusBadge> : null}
+            <Link href={`/painel/eventos/${e.id}`} className="text-foreground underline-offset-2 hover:underline">
+              {e.title}
+            </Link>{" "}
+            {e.featured && e.publication === "published" ? <StatusBadge tone="brand">Destaque</StatusBadge> : null}
           </p>
           <p className="text-xs text-text-3">/eventos/{e.slug}</p>
         </div>
@@ -54,7 +51,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Promi
     {
       key: "status",
       header: "Situação",
-      cell: (e) => <StatusBadge tone={PUBLICATION_LABEL[e.publication].tone}>{PUBLICATION_LABEL[e.publication].label}</StatusBadge>,
+      cell: (e) => <StatusBadge tone={PUBLICATION_STATUS[e.publication].tone}>{PUBLICATION_STATUS[e.publication].label}</StatusBadge>,
     },
     {
       key: "reg",
@@ -75,7 +72,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Promi
       key: "actions",
       header: "Ações",
       className: "text-right",
-      cell: (e) => <EventRowActions event={{ id: e.id, title: e.title, publication: e.publication, registrations: e.registrations }} />,
+      cell: (e) => <EventRowActions event={{ id: e.id, title: e.title, publication: e.publication, deletable: e.deletable }} />,
     },
   ];
 
@@ -83,7 +80,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Promi
     <>
       <PageHeader
         title="Eventos"
-        description="Crie e publique os eventos que aparecem no site e configure as inscrições de cada um."
+        description="Abra um evento para ver o resumo, as inscrições, o dinheiro e as configurações dele."
         actions={
           <Button asChild className="min-h-11 rounded-full">
             <Link href="/painel/eventos/novo">

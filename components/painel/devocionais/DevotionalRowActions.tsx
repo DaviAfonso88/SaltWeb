@@ -29,6 +29,7 @@ export function DevotionalRowActions({ devotional }: { devotional: DevotionalVal
         title={devotional.published ? "Despublicar devocional?" : "Publicar devocional?"}
         description={devotional.published ? "Ele sai do site, mas continua salvo aqui." : "Ele passa a aparecer no site público."}
         confirmLabel={devotional.published ? "Despublicar" : "Publicar"}
+        tone="default"
         onConfirm={() => setDevotionalPublished(devotional.id, !devotional.published)}
       />
       <ConfirmDialog

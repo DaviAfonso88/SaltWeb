@@ -2,13 +2,12 @@
 
 import { useMemo, useRef, useState } from "react";
 
-import { emptyGuardian, emptyHealth, FichaNotice, GuardiansSection, HealthSection, type GuardianState, type HealthState } from "@/components/forms/FichaAcampamento";
-import { Honeypot, ChoiceCards, FormSection, PersonFields, SubmitRow, TextInput, focusFirstError, useRegistration, type Errors, type Person, type SubmitOutcome } from "@/components/forms/shared";
+import { FichaNotice, GuardiansSection, HealthSection, useFicha } from "@/components/forms/FichaAcampamento";
+import { Honeypot, ChoiceCards, FormSection, PersonFields, SubmitRow, TextInput, changedKeys, focusFirstError, useRegistration, type Person, type SubmitOutcome } from "@/components/forms/shared";
 import { PrivacyNotice } from "@/components/forms/PrivacyNotice";
 import type { PublicEvent } from "@/lib/events/queries";
-import { calculateAge, formatCurrency, formatDate, todayInSaoPaulo } from "@/lib/format";
+import { formatCurrency, formatDate } from "@/lib/format";
 import { acampamentoConfigSchema, acampamentoModel, currentLot } from "@/lib/forms/acampamento";
-import { isMinor, parseFicha } from "@/lib/forms/ficha";
 
 type Props = { event: PublicEvent; onOutcome: (outcome: SubmitOutcome, person: Person) => void };
 
@@ -27,32 +26,18 @@ export function AcampamentoForm({ event, onOutcome }: Props) {
   const [plano, setPlano] = useState<Plano>("avista");
   const [forma, setForma] = useState<"pix" | "dinheiro">("pix");
   const [website, setWebsite] = useState("");
-  const [health, setHealth] = useState<HealthState>(emptyHealth);
-  const [guardians, setGuardians] = useState<GuardianState[]>(() => [emptyGuardian()]);
+  const ficha = useFicha(reg, config.ficha, dataNascimento);
+  const { minor, today } = ficha;
   const formRef = useRef<HTMLFormElement>(null);
 
-  /** O erro de um campo some assim que a pessoa o altera (o formulário é longo; erro velho confunde). */
-  const clearErrors = (...keys: string[]) =>
-    reg.setErrors((prev) => {
-      if (!keys.some((k) => k in prev)) return prev;
-      const next = { ...prev };
-      for (const k of keys) delete next[k];
-      return next;
-    });
-  const changed = <T extends object>(prev: T, next: T) => (Object.keys(next) as (keyof T)[]).filter((k) => prev[k] !== next[k]).map(String);
   const withClear = <V,>(setter: (v: V) => void, ...keys: string[]) => (v: V) => {
-    clearErrors(...keys);
+    reg.clearErrors(...keys);
     setter(v);
   };
 
-  const today = todayInSaoPaulo();
   const lot = currentLot(config, today);
   const people = dupla === "nao" ? 1 : 2;
 
-  // Menor de 18 anos: o responsável passa a ser obrigatório (o servidor confere a idade de novo).
-  const validBirth = /^\d{4}-\d{2}-\d{2}$/.test(dataNascimento) && dataNascimento >= "1900-01-01" && dataNascimento <= today;
-  const age = validBirth ? calculateAge(dataNascimento) : null;
-  const minor = age !== null && isMinor(age);
   // Passos numerados na ordem em que aparecem.
   const guardiansStep = 2;
   const dupleStep = minor ? 3 : 2;
@@ -84,18 +69,7 @@ export function AcampamentoForm({ event, onOutcome }: Props) {
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const ficha = parseFicha({ saude: health, responsaveis: minor ? guardians : [], extras: health.extras }, minor, config.ficha.extras);
-    const fichaErrors: Errors = {};
-    if (!ficha.success) {
-      for (const issue of ficha.error.issues) {
-        const key = issue.path.join(".") || "_";
-        (fichaErrors[key] ??= []).push(issue.message);
-      }
-    }
-    const outcome = await reg.submit(person, answers, website, {
-      body: { saude: health, responsaveis: minor ? guardians : undefined, extras: health.extras },
-      errors: fichaErrors,
-    });
+    const outcome = await reg.submit(person, answers, website, ficha.payload());
     if (outcome.kind === "invalid") setTimeout(() => focusFirstError(formRef.current), 50);
     onOutcome(outcome, person);
   }
@@ -111,7 +85,7 @@ export function AcampamentoForm({ event, onOutcome }: Props) {
         <PersonFields
           person={person}
           onChange={(next) => {
-            clearErrors(...changed(person, next));
+            reg.clearErrors(...changedKeys(person, next));
             setPerson(next);
           }}
           errors={err}
@@ -135,16 +109,7 @@ export function AcampamentoForm({ event, onOutcome }: Props) {
         </div>
       </FormSection>
 
-      {minor ? <GuardiansSection
-          step={guardiansStep}
-          value={guardians}
-          onChange={(next) => {
-            const keys = next.flatMap((g, i) => (guardians[i] ? changed(guardians[i], g).map((k) => `responsaveis.${i}.${k}`) : []));
-            clearErrors("responsaveis", ...keys);
-            setGuardians(next);
-          }}
-          errors={err}
-        /> : null}
+      {minor ? <GuardiansSection step={guardiansStep} value={ficha.guardians} onChange={ficha.changeGuardians} errors={err} /> : null}
 
       <FormSection step={dupleStep} title="Inscrição em dupla" description={`Cônjuges ou irmãos ganham ${config.descontoDuplaPct}% de desconto no total.`}>
         <ChoiceCards<Dupla>
@@ -195,20 +160,7 @@ export function AcampamentoForm({ event, onOutcome }: Props) {
         <p className="text-xs text-text-3">Descontos não são acumulativos: vale o maior que se aplica.</p>
       </FormSection>
 
-      <HealthSection
-        step={healthStep}
-        value={health}
-        onChange={(next) => {
-          const keys = changed(health, next).flatMap((k) => {
-            if (k === "extras") return Object.keys({ ...health.extras, ...next.extras }).filter((id) => health.extras[id] !== next.extras[id]).map((id) => `extras.${id}`);
-            return k === "outrasCondicoes" || k === "condicoes" ? ["saude.condicoes", `saude.${k}`] : [`saude.${k}`];
-          });
-          clearErrors(...keys);
-          setHealth(next);
-        }}
-        errors={err}
-        ficha={config.ficha}
-      />
+      <HealthSection step={healthStep} value={ficha.health} onChange={ficha.changeHealth} errors={err} ficha={config.ficha} model="acampamento" />
 
       </div>
 

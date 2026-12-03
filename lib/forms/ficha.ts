@@ -5,7 +5,7 @@ import type { FichaExtra } from "@/lib/forms/ficha-config";
 import { HEALTH_CONDITIONS } from "@/lib/participants/import/aliases";
 import { guardiansSchema, healthSchema, type GuardianInput, type HealthInput } from "@/lib/participants/schemas";
 
-// Ficha de saúde e responsáveis da inscrição em acampamento.
+// Ficha de saúde e responsáveis da inscrição em acampamento e em projeto.
 // Módulo puro (sem diretiva): o navegador valida com ele para responder rápido e o servidor revalida tudo.
 
 export const BLOOD_TYPES = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"] as const;

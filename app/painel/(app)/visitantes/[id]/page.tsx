@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 
+import { FollowupSection } from "@/components/painel/followup/FollowupSection";
 import { PageHeader } from "@/components/painel/PageHeader";
 import { StatusBadge, VISITOR_STATUS } from "@/components/painel/StatusBadge";
 import { VisitorActions } from "@/components/painel/visitantes/VisitorActions";
@@ -70,6 +71,8 @@ export default async function VisitorPage({ params }: { params: Promise<{ id: st
             <Item label="Recebido em">{formatDateTime(visitor.createdAt)}</Item>
           </dl>
         </section>
+
+        <FollowupSection user={user} kind="visitor" id={visitor.id} />
 
         <section aria-labelledby="interesses-titulo" className="rounded-2xl border border-border bg-card p-4 sm:p-6">
           <h2 id="interesses-titulo" className="mb-3 font-display text-lg font-semibold">

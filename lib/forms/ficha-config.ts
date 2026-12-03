@@ -1,7 +1,13 @@
 import { z } from "zod";
 
-// Configuração editável da ficha de saúde de um acampamento (guardada em `events.form_config.ficha`).
+// Configuração editável da ficha de saúde de acampamentos e projetos (guardada em `events.form_config.ficha`).
 // Módulo puro: usado pelo painel (editor), pelo formulário público e pelo servidor.
+
+/** Modelos de formulário que pedem ficha de saúde e, para menores, responsável. */
+export const FICHA_MODELS = ["acampamento", "missao"] as const;
+export type FichaModel = (typeof FICHA_MODELS)[number];
+
+export const hasFicha = (model: string | null | undefined): model is FichaModel => (FICHA_MODELS as readonly (string | null | undefined)[]).includes(model);
 
 export type FichaTextKey =
   | "tipoSanguineo"
@@ -53,8 +59,14 @@ export const FICHA_TEXTOS_PADRAO: Record<FichaTextKey, Default> = {
   outrasInformacoes: { pergunta: "Mais alguma informação de saúde que a equipe deva saber? (opcional)" },
 };
 
-export const FICHA_AVISO_PADRAO =
-  "São dados sensíveis. Ficam restritos à equipe de saúde autorizada do acampamento, servem só para cuidar de você durante o evento e não são compartilhados com terceiros.";
+/** Textos de fábrica conforme o modelo: os do projeto não falam em acampamento. */
+export function fichaPadrao(model: FichaModel, key: FichaTextKey): Default {
+  if (model === "missao" && key === "cuidadoEspecial") return { pergunta: "Precisa de algum cuidado ou atenção especial durante o projeto?" };
+  return FICHA_TEXTOS_PADRAO[key];
+}
+
+export const fichaAvisoPadrao = (model: FichaModel) =>
+  `São dados sensíveis. Ficam restritos à equipe de saúde autorizada do ${model === "missao" ? "projeto" : "acampamento"}, servem só para cuidar de você durante o evento e não são compartilhados com terceiros.`;
 
 /** Agrupamento usado no editor do painel. */
 export const FICHA_GRUPOS: { titulo: string; keys: FichaTextKey[] }[] = [
@@ -97,16 +109,19 @@ export const fichaConfigSchema = z.object({
 });
 export type FichaConfig = z.infer<typeof fichaConfigSchema>;
 
+/** Ficha configurada no evento; eventos sem `ficha` usam os textos padrão e nenhuma pergunta extra. */
+export const eventFicha = (formConfig: unknown): FichaConfig => fichaConfigSchema.parse((formConfig as { ficha?: unknown } | null)?.ficha ?? {});
+
 export const EMPTY_FICHA: FichaConfig = { aviso: "", textos: {}, extras: [] };
 
 /** Resolve o texto de uma pergunta: o personalizado do evento ou o padrão. */
-export function fichaTexto(ficha: FichaConfig | undefined, key: FichaTextKey): { pergunta: string; dica?: string } {
+export function fichaTexto(ficha: FichaConfig | undefined, key: FichaTextKey, model: FichaModel): { pergunta: string; dica?: string } {
   const custom = ficha?.textos[key];
-  const base = FICHA_TEXTOS_PADRAO[key];
+  const base = fichaPadrao(model, key);
   return { pergunta: custom?.pergunta?.trim() || base.pergunta, dica: custom?.dica?.trim() || base.dica };
 }
 
-export const fichaAviso = (ficha: FichaConfig | undefined) => ficha?.aviso?.trim() || FICHA_AVISO_PADRAO;
+export const fichaAviso = (ficha: FichaConfig | undefined, model: FichaModel) => ficha?.aviso?.trim() || fichaAvisoPadrao(model);
 
 /** Novo identificador para uma pergunta extra. */
 export function newExtraId(): string {

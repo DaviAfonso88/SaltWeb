@@ -1,10 +1,9 @@
 import Link from "next/link";
 
 import { StatusBadge, REGISTRATION_STATUS } from "@/components/painel/StatusBadge";
+import { WhatsappButton } from "@/components/painel/WhatsappButton";
 import type { StockLine } from "@/lib/forms/festa-estoque";
 import { cn } from "@/lib/utils";
-
-import { ReminderButton } from "./ReminderButton";
 
 export type StockPerson = {
   id: string;
@@ -41,7 +40,7 @@ export function PeopleList({ people }: { people: StockPerson[] }) {
             </div>
             <div className="flex items-center gap-3">
               <StatusBadge tone={REGISTRATION_STATUS[p.status].tone}>{REGISTRATION_STATUS[p.status].label}</StatusBadge>
-              {p.reminderUrl !== undefined ? <ReminderButton href={p.reminderUrl} name={p.name} /> : null}
+              {p.reminderUrl !== undefined ? <WhatsappButton href={p.reminderUrl} name={p.name} label="Lembrete" /> : null}
             </div>
           </li>
         );

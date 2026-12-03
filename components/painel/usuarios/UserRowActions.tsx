@@ -41,6 +41,7 @@ export function UserRowActions({ user, roles, isSelf }: Props) {
         title="Redefinir senha?"
         description="Uma nova senha provisória será gerada e as sessões abertas dessa pessoa serão encerradas."
         confirmLabel="Redefinir"
+        tone="default"
         onConfirm={async () => {
           const result = await resetUserPassword(user.id);
           if (result.ok && result.data) setProvisional(result.data);
@@ -58,6 +59,7 @@ export function UserRowActions({ user, roles, isSelf }: Props) {
               </Button>
             }
             title={user.active ? "Desativar usuário?" : "Reativar usuário?"}
+            tone={user.active ? "destructive" : "default"}
             description={
               user.active
                 ? "A pessoa perde o acesso imediatamente. Você pode reativar depois."

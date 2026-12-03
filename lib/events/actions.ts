@@ -289,14 +289,21 @@ export async function setRegistrationOpen(eventId: string, open: boolean): Promi
 
   const db = getDb();
   const [event] = await db
-    .select({ title: events.title, formModel: events.formModel })
+    .select({ title: events.title, slug: events.slug, formModel: events.formModel, registrationClosesAt: events.registrationClosesAt })
     .from(events)
     .where(eq(events.id, eventId))
     .limit(1);
   if (!event) return fail("Evento não encontrado.");
   if (open && !event.formModel) return fail("Escolha um modelo de formulário antes de abrir as inscrições.");
+  if (open && event.registrationClosesAt && event.registrationClosesAt <= new Date()) {
+    return fail("O prazo de encerramento automático já passou. Mude a data em Configurar para abrir de novo.");
+  }
 
-  await db.update(events).set({ registrationOpen: open, updatedAt: new Date() }).where(eq(events.id, eventId));
+  // A versão sobe para uma edição do evento aberta em outra aba não desfazer esta mudança.
+  await db
+    .update(events)
+    .set({ registrationOpen: open, version: sql`${events.version} + 1`, updatedAt: new Date() })
+    .where(eq(events.id, eventId));
   await logAudit({
     actor: auth.user,
     action: open ? "event.registration_open" : "event.registration_close",
@@ -305,7 +312,8 @@ export async function setRegistrationOpen(eventId: string, open: boolean): Promi
     summary: `Inscrições ${open ? "abertas" : "encerradas"}: ${event.title}`,
   });
   expireTag(TAGS.eventos);
-  revalidatePath("/painel/eventos");
+  revalidatePath("/painel", "layout");
+  revalidatePath(`/eventos/${event.slug}`);
   return ok(undefined, open ? "Inscrições abertas." : "Inscrições encerradas.");
 }
 

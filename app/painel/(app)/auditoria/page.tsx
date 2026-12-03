@@ -18,6 +18,7 @@ const ACTION_GROUPS = [
   { value: "event.", label: "Eventos" },
   { value: "expense.", label: "Gastos" },
   { value: "message.", label: "Mensagens" },
+  { value: "visitor.", label: "Visitantes" },
   { value: "devotional.", label: "Devocionais" },
   { value: "cutover.", label: "Virada" },
 ];

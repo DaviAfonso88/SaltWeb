@@ -3,25 +3,23 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 
-import { ReminderButton } from "@/components/painel/estoque/ReminderButton";
+import { RememberEvent } from "@/components/painel/evento/RememberEvent";
 import { PageHeader } from "@/components/painel/PageHeader";
+import { PaymentPanel } from "@/components/painel/inscricoes/PaymentPanel";
 import { RegistrationActions } from "@/components/painel/inscricoes/RegistrationActions";
-import { StatusBadge } from "@/components/painel/StatusBadge";
+import { REGISTRATION_STATUS, StatusBadge } from "@/components/painel/StatusBadge";
+import { WhatsappButton } from "@/components/painel/WhatsappButton";
 import { Button } from "@/components/ui/button";
 import { can, requirePermission } from "@/lib/auth/guard";
-import { describeEventDates, formatCurrency, formatDateTime } from "@/lib/format";
+import { describeEventDates, formatCurrency, formatDateTime, todayInSaoPaulo } from "@/lib/format";
 import { festaContribuicao, festaReminderUrl } from "@/lib/forms/festa-lembrete";
 import { getFormModel } from "@/lib/forms/registry";
-import { paymentInstallments, paymentProgress } from "@/lib/registrations/payment";
+import { dueDates, overdueOf, scheduleOf } from "@/lib/registrations/due";
+import { isSettled, paymentInstallments, paymentProgress } from "@/lib/registrations/payment";
 import { getRegistration } from "@/lib/registrations/queries";
+import { chargeWhatsappUrl, registrationWhatsappUrl } from "@/lib/registrations/whatsapp";
 
 export const metadata = { title: "Inscrição" };
-
-const STATUS = {
-  pending: { label: "Pendente", tone: "warning" },
-  confirmed: { label: "Confirmada", tone: "success" },
-  cancelled: { label: "Cancelada", tone: "neutral" },
-} as const;
 
 function Item({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -43,6 +41,18 @@ export default async function RegistrationPage({ params }: { params: Promise<{ i
   const model = getFormModel(formModel);
   const columns = model ? model.columns(formConfig) : [];
   const progress = paymentProgress(r.payment);
+  const canManage = can(user, "inscricoes.gerenciar");
+  // Vencimentos e atraso (inscrição cancelada não tem atraso nem cobrança).
+  const today = todayInSaoPaulo();
+  const schedule = scheduleOf({ formConfig, startsAt: eventStartsAt });
+  const dues = dueDates(r.payment, schedule, todayInSaoPaulo(r.createdAt));
+  const active = r.status !== "cancelled";
+  const overdue = active ? overdueOf(r.payment, schedule, r.createdAt, today) : null;
+  const payments = paymentInstallments(r.payment).map((p, i) => ({
+    ...p,
+    due: dues[i],
+    overdue: active && !p.pago && !!dues[i] && dues[i]! < today,
+  }));
   // Festa: lembrete do que a pessoa ficou de levar (inscrição cancelada não recebe).
   const reminderUrl =
     formModel === "festa" && r.status !== "cancelled"
@@ -61,13 +71,14 @@ export default async function RegistrationPage({ params }: { params: Promise<{ i
 
   return (
     <>
+      <RememberEvent id={r.eventId} />
       <PageHeader
         title={`${r.name} · nº ${r.number}`}
         description={eventTitle}
         actions={
           <>
-            <StatusBadge tone={STATUS[r.status].tone}>{STATUS[r.status].label}</StatusBadge>
-            {formModel === "festa" && can(user, "inscricoes.gerenciar") ? (
+            <StatusBadge tone={REGISTRATION_STATUS[r.status].tone}>{REGISTRATION_STATUS[r.status].label}</StatusBadge>
+            {formModel === "festa" && canManage ? (
               <Button asChild variant="outline" className="min-h-11 rounded-full">
                 <Link href={`/painel/inscricoes/${r.id}/editar`}>
                   <Pencil aria-hidden /> Editar
@@ -83,9 +94,12 @@ export default async function RegistrationPage({ params }: { params: Promise<{ i
 
       <div className="grid max-w-3xl gap-6">
         <section aria-labelledby="dados-titulo" className="rounded-2xl border border-border bg-card p-4 sm:p-6">
-          <h2 id="dados-titulo" className="mb-4 font-display text-lg font-semibold">
-            Dados
-          </h2>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <h2 id="dados-titulo" className="font-display text-lg font-semibold">
+              Dados
+            </h2>
+            <WhatsappButton href={registrationWhatsappUrl({ phone: r.phone, name: r.name, number: r.number, eventTitle })} name={r.name} />
+          </div>
           <dl className="grid gap-4 sm:grid-cols-2">
             <Item label="Nome">{r.name}</Item>
             <Item label="Telefone">{r.phone}</Item>
@@ -110,20 +124,25 @@ export default async function RegistrationPage({ params }: { params: Promise<{ i
             </dl>
             {reminderUrl ? (
               <div className="mt-5">
-                <ReminderButton href={reminderUrl} name={r.name} label="Enviar lembrete" />
+                <WhatsappButton href={reminderUrl} name={r.name} label="Enviar lembrete" />
               </div>
             ) : null}
           </section>
         ) : null}
 
-        <RegistrationActions
-          id={r.id}
-          name={r.name}
-          status={r.status}
-          installments={paymentInstallments(r.payment)}
-          plan={r.payment?.plano}
-          canManage={can(user, "inscricoes.gerenciar")}
-        />
+        <RegistrationActions id={r.id} eventId={r.eventId} name={r.name} status={r.status} settled={isSettled(r.payment)} canManage={canManage}>
+          {payments.length ? (
+            <PaymentPanel
+              id={r.id}
+              name={r.name}
+              rows={payments}
+              plan={r.payment?.plano}
+              today={today}
+              chargeUrl={overdue ? chargeWhatsappUrl({ phone: r.phone, name: r.name, number: r.number, eventTitle, cents: overdue.cents, since: overdue.since }) : null}
+              canManage={canManage}
+            />
+          ) : null}
+        </RegistrationActions>
 
         <section aria-labelledby="historico-titulo" className="rounded-2xl border border-border bg-card p-4 sm:p-6">
           <h2 id="historico-titulo" className="mb-4 font-display text-lg font-semibold">

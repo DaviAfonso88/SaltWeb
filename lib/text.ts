@@ -25,6 +25,12 @@ export function whatsappUrlForPhone(phone: string, text: string): string | null 
   return full ? `https://wa.me/${full}?text=${encodeURIComponent(text)}` : null;
 }
 
+/** Conversa do WhatsApp já com a saudação da equipe; `complement` diz o assunto. */
+export function whatsappGreetingUrl(phone: string, name: string, complement = ""): string | null {
+  const first = name.trim().split(/\s+/)[0] ?? "";
+  return whatsappUrlForPhone(phone, `Oi, ${first}! Tudo bem? Aqui é da Juventude SALT.${complement ? ` ${complement}` : ""}`);
+}
+
 export function slugify(text: string): string {
   return normalizeKey(text)
     .replace(/[^a-z0-9]+/g, "-")

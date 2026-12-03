@@ -1,21 +1,22 @@
 import Link from "next/link";
-import { z } from "zod";
 
 import { DataTable, type Column } from "@/components/painel/DataTable";
 import { EmptyState } from "@/components/painel/EmptyState";
-import { ReminderButton } from "@/components/painel/estoque/ReminderButton";
+import { EventHeader, SectionBar } from "@/components/painel/evento/EventHeader";
 import { RestockButton } from "@/components/painel/estoque/RestockButton";
 import { PeopleList, StockCard, type StockPerson } from "@/components/painel/estoque/StockCard";
 import { PageHeader } from "@/components/painel/PageHeader";
 import { REGISTRATION_STATUS, StatusBadge } from "@/components/painel/StatusBadge";
+import { WhatsappButton } from "@/components/painel/WhatsappButton";
 import { Button } from "@/components/ui/button";
 import { can, requireAnyPermission } from "@/lib/auth/guard";
+import { getEventFormConfig, pickEvent } from "@/lib/events/panel";
 import { describeEventDates } from "@/lib/format";
 import { FESTA_CATEGORIES, festaConfigSchema, formatItem, peopleCount } from "@/lib/forms/festa";
 import { festaStock, type StockChoice } from "@/lib/forms/festa-estoque";
 import { festaContribuicao, festaReminderUrl, hasContribution } from "@/lib/forms/festa-lembrete";
 import { paymentProgress, paymentStatusLabel } from "@/lib/registrations/payment";
-import { listFestaEvents, listStockRegistrations } from "@/lib/registrations/queries";
+import { listStockRegistrations } from "@/lib/registrations/queries";
 import { cn } from "@/lib/utils";
 
 export const metadata = { title: "Estoque" };
@@ -41,8 +42,8 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
   const canRestock = can(user, "eventos.gerenciar");
   const sp = await searchParams;
 
-  const events = await listFestaEvents();
-  if (!events.length) {
+  const { events, event } = await pickEvent(user, "estoque", sp.evento);
+  if (!event) {
     return (
       <>
         <PageHeader title="Estoque" />
@@ -61,12 +62,10 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
     );
   }
 
-  const requested = z.string().uuid().safeParse(sp.evento).success ? events.find((e) => e.id === sp.evento) : undefined;
-  const event = requested ?? events.find((e) => e.publication === "published" && e.registrationOpen) ?? events[0];
   const view = sp.ver === "pessoas" ? "pessoas" : "itens";
 
-  const config = festaConfigSchema.safeParse(event.formConfig);
-  const rows = await listStockRegistrations(event.id);
+  const [formConfig, rows] = await Promise.all([getEventFormConfig(event.id), listStockRegistrations(event.id)]);
+  const config = festaConfigSchema.safeParse(formConfig);
   const active = rows.filter((r) => r.status !== "cancelled");
   const when = describeEventDates(event.startsAt, event.endsAt).long;
 
@@ -153,7 +152,7 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
       cell: (p) => <StatusBadge tone={REGISTRATION_STATUS[p.status].tone}>{REGISTRATION_STATUS[p.status].label}</StatusBadge>,
     },
     ...(canContact
-      ? [{ key: "reminder", header: "WhatsApp", cell: (p: Person) => <ReminderButton href={p.reminderUrl ?? null} name={p.name} /> }]
+      ? [{ key: "reminder", header: "WhatsApp", cell: (p: Person) => <WhatsappButton href={p.reminderUrl ?? null} name={p.name} label="Lembrete" /> }]
       : []),
   ];
 
@@ -166,36 +165,8 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
 
   return (
     <>
-      <PageHeader
-        title="Estoque"
-        description="O que cada pessoa vai levar e quanto ainda resta. Inscrições canceladas devolvem o item ao estoque."
-        actions={
-          fullAccess ? (
-            <Button asChild variant="outline" className="min-h-11 rounded-full">
-              <Link href={`/painel/inscricoes?evento=${event.id}`}>Ver inscrições</Link>
-            </Button>
-          ) : undefined
-        }
-      />
-
-      <form method="get" className="mb-6 flex flex-wrap items-end gap-3">
-        <input type="hidden" name="ver" value={view} />
-        <div className="grid gap-1.5">
-          <label htmlFor="evento" className="text-sm font-semibold">
-            Evento
-          </label>
-          <select id="evento" name="evento" defaultValue={event.id} className="min-h-11 max-w-full rounded-xl border border-input bg-card px-3 text-sm">
-            {events.map((e) => (
-              <option key={e.id} value={e.id}>
-                {e.title}
-              </option>
-            ))}
-          </select>
-        </div>
-        <button type="submit" className="min-h-11 rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground hover:bg-purple-dark">
-          Aplicar
-        </button>
-      </form>
+      <EventHeader user={user} events={events} event={event} section="estoque" />
+      <SectionBar description="O que cada pessoa vai levar e quanto ainda resta. Inscrições canceladas devolvem o item ao estoque." />
 
       {!stock ? (
         <EmptyState title="Formulário sem itens válidos" description="Abra o evento, confira os parâmetros do formulário Confraternização e salve novamente." />

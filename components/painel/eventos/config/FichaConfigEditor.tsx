@@ -9,30 +9,33 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import {
   EMPTY_FICHA,
-  FICHA_AVISO_PADRAO,
   FICHA_GRUPOS,
-  FICHA_TEXTOS_PADRAO,
+  fichaAvisoPadrao,
+  fichaPadrao,
   MAX_EXTRAS,
   newExtraId,
   type FichaConfig,
   type FichaExtra,
+  type FichaModel,
   type FichaTextKey,
 } from "@/lib/forms/ficha-config";
 
 type Props = {
   /** Eventos antigos podem não ter `ficha`: nesse caso valem os textos padrão. */
   value: FichaConfig | undefined;
+  /** Define os textos de fábrica (acampamento ou projeto). */
+  model: FichaModel;
   onChange: (next: FichaConfig) => void;
   disabled?: boolean;
 };
 
-/** Edita os textos da ficha de saúde do acampamento e as perguntas extras. Vale para todos os inscritos do evento. */
-export function FichaConfigEditor({ value, onChange, disabled }: Props) {
+/** Edita os textos da ficha de saúde do evento e as perguntas extras. Vale para todos os inscritos do evento. */
+export function FichaConfigEditor({ value, model, onChange, disabled }: Props) {
   const ficha = value ?? EMPTY_FICHA;
 
   /** Guarda só o que difere do padrão: o texto igual ao padrão remove a personalização. */
   function setTexto(key: FichaTextKey, field: "pergunta" | "dica", text: string) {
-    const padrao = FICHA_TEXTOS_PADRAO[key][field] ?? "";
+    const padrao = fichaPadrao(model, key)[field] ?? "";
     const atual = { ...ficha.textos[key] };
     if (text.trim() === padrao || text.trim() === "") delete atual[field];
     else atual[field] = text;
@@ -52,7 +55,7 @@ export function FichaConfigEditor({ value, onChange, disabled }: Props) {
     <fieldset className="grid gap-5 rounded-xl border border-border p-4 sm:p-5" disabled={disabled}>
       <legend className="px-1 text-sm font-semibold">Ficha de saúde</legend>
       <p className="text-xs text-text-3">
-        Vale para todos os inscritos deste acampamento. Mudar um texto não altera respostas já enviadas. As perguntas extras guardam o texto da pergunta no
+        Vale para todos os inscritos deste {model === "missao" ? "projeto" : "acampamento"}. Mudar um texto não altera respostas já enviadas. As perguntas extras guardam o texto da pergunta no
         momento da resposta.
       </p>
 
@@ -64,7 +67,7 @@ export function FichaConfigEditor({ value, onChange, disabled }: Props) {
           id="ficha-aviso"
           className="min-h-20 rounded-xl bg-card"
           value={ficha.aviso}
-          placeholder={FICHA_AVISO_PADRAO}
+          placeholder={fichaAvisoPadrao(model)}
           onChange={(e) => onChange({ ...ficha, aviso: e.target.value })}
           maxLength={600}
         />
@@ -75,7 +78,7 @@ export function FichaConfigEditor({ value, onChange, disabled }: Props) {
         <div key={grupo.titulo} className="grid gap-3 border-t border-border pt-4">
           <h3 className="text-sm font-semibold">{grupo.titulo}</h3>
           {grupo.keys.map((key) => {
-            const padrao = FICHA_TEXTOS_PADRAO[key];
+            const padrao = fichaPadrao(model, key);
             const custom = ficha.textos[key];
             return (
               <div key={key} className="grid gap-2 sm:grid-cols-2">

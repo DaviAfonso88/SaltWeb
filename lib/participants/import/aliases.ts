@@ -1,19 +1,18 @@
+/**
+ * Opções marcáveis em "condições de saúde". Não repita o que tem pergunta própria na ficha (alergia,
+ * deficiência) nem o campo "Outras condições". Opção retirada daqui continua salva em quem já marcou:
+ * o painel a mostra em "Outras condições".
+ */
 export const HEALTH_CONDITIONS = [
-  { value: "alergia", label: "Alergia" },
   { value: "asma", label: "Asma" },
   { value: "autismo", label: "Autismo" },
   { value: "diabetes", label: "Diabetes" },
   { value: "epilepsia", label: "Epilepsia" },
   { value: "problema_cardiaco", label: "Problema Cardíaco" },
   { value: "tdah", label: "TDAH" },
-  { value: "tda", label: "TDA" },
   { value: "ansiedade", label: "Ansiedade" },
   { value: "depressao", label: "Depressão" },
-  { value: "deficiencia_auditiva", label: "Deficiência Auditiva" },
-  { value: "deficiencia_visual", label: "Deficiência Visual" },
-  { value: "deficiencia_motora", label: "Deficiência Motora" },
   { value: "sindromes", label: "Síndromes" },
-  { value: "outro", label: "Outro" },
 ] as const;
 
 export const HEALTH_CONDITION_VALUES = HEALTH_CONDITIONS.map((c) => c.value);

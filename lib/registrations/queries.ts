@@ -6,9 +6,9 @@ import { entityHistory, events, registrations } from "@/lib/db/schema";
 import { normalizeKey, onlyDigits } from "@/lib/text";
 
 import { summarizePayments } from "./payment";
+import type { RegistrationStatus } from "./status";
 
-export type RegistrationStatus = (typeof registrations.$inferSelect)["status"];
-export const REGISTRATION_STATUSES: RegistrationStatus[] = ["pending", "confirmed", "cancelled"];
+export { REGISTRATION_STATUSES, type RegistrationStatus } from "./status";
 
 export type RegistrationFilters = {
   eventId: string;
@@ -68,14 +68,6 @@ export async function getEventPaymentSummary(eventId: string) {
     .from(registrations)
     .where(and(eq(registrations.eventId, eventId), isNotNull(registrations.payment)));
   return summarizePayments(rows);
-}
-
-/** Eventos que têm modelo de formulário ou já receberam inscrições, mais recentes primeiro. */
-export async function listEventsWithRegistrations() {
-  return getDb()
-    .select({ id: events.id, title: events.title, slug: events.slug, startsAt: events.startsAt, formModel: events.formModel })
-    .from(events)
-    .orderBy(desc(events.startsAt));
 }
 
 /** Eventos do modelo Festa (os que têm estoque), mais recentes primeiro. */

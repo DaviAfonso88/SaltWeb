@@ -1,6 +1,7 @@
 import { cn } from "@/lib/utils";
 
 type Tone = "neutral" | "success" | "warning" | "danger" | "brand";
+export type StatusTone = Tone;
 
 const TONES: Record<Tone, string> = {
   neutral: "bg-muted text-text-2",
@@ -35,20 +36,21 @@ export function StatusBadge({
 export const REGISTRATION_STATUS: Record<string, { label: string; tone: Tone }> = {
   pending: { label: "Pendente", tone: "warning" },
   confirmed: { label: "Confirmada", tone: "success" },
-  cancelled: { label: "Cancelada", tone: "danger" },
+  cancelled: { label: "Cancelada", tone: "neutral" },
 };
 
 export const PUBLICATION_STATUS: Record<string, { label: string; tone: Tone }> = {
-  draft: { label: "Rascunho", tone: "neutral" },
+  draft: { label: "Rascunho", tone: "warning" },
   published: { label: "Publicado", tone: "success" },
-  archived: { label: "Arquivado", tone: "warning" },
+  archived: { label: "Arquivado", tone: "neutral" },
 };
 
-export const MESSAGE_STATUS: Record<string, { label: string; tone: Tone }> = {
-  new: { label: "Nova", tone: "brand" },
-  read: { label: "Lida", tone: "neutral" },
-  archived: { label: "Arquivada", tone: "warning" },
-};
+/** Situação de uma mensagem para quem cuida do atendimento: o que conta é a resposta, não a leitura. */
+export function messageStatus(m: { status: "new" | "read" | "archived"; answeredAt: Date | null }): { label: string; tone: Tone } {
+  if (m.status === "archived") return { label: "Arquivada", tone: "neutral" };
+  if (m.answeredAt) return { label: "Respondida", tone: "success" };
+  return m.status === "new" ? { label: "Nova", tone: "brand" } : { label: "Aguardando resposta", tone: "warning" };
+}
 
 export const VISITOR_STATUS: Record<string, { label: string; tone: Tone }> = {
   new: { label: "Novo", tone: "brand" },

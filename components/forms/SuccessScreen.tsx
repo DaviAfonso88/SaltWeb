@@ -32,7 +32,7 @@ export function SuccessScreen({
   location?: string | null;
   /** Mostra Pix e parcelas quando o modelo cobra valor. */
   showPayment: boolean;
-  /** Acampamento: confirma que a ficha de saúde foi recebida junto com a inscrição. */
+  /** Acampamento e projeto: confirma que a ficha de saúde foi recebida junto com a inscrição. */
   healthReceived?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
