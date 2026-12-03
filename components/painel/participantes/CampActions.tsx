@@ -30,7 +30,18 @@ export function GenerateFromRegistrations({ eventId }: { eventId: string }) {
   );
 }
 
-export function DeleteAllParticipants({ eventId, title, total }: { eventId: string; title: string; total: number }) {
+export function DeleteAllParticipants({
+  eventId,
+  title,
+  total,
+  cancelled,
+}: {
+  eventId: string;
+  title: string;
+  total: number;
+  /** Quantos desse total estão fora da lista por inscrição cancelada. */
+  cancelled: number;
+}) {
   const router = useRouter();
   return (
     <ConfirmDialog
@@ -43,7 +54,7 @@ export function DeleteAllParticipants({ eventId, title, total }: { eventId: stri
       description={
         <div className="grid gap-2">
           <p>
-            Isto exclui definitivamente os <strong>{total}</strong> participantes de <strong>{title}</strong>, com responsáveis, fichas de saúde, observações e histórico. As inscrições não são afetadas.
+            Isto exclui definitivamente os <strong>{total}</strong> participantes de <strong>{title}</strong>{cancelled ? ` (${cancelled} com inscrição cancelada)` : ""}, com responsáveis, fichas de saúde, observações e histórico. As inscrições não são afetadas.
           </p>
           <p>Esta ação não pode ser desfeita. Exporte antes, se precisar guardar os dados.</p>
         </div>

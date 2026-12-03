@@ -102,6 +102,7 @@ export function EventForm({ event, modelLocked }: { event?: EventFormValues; mod
       setState(result);
       if (result.ok) {
         toast.success(result.message ?? "Evento salvo.");
+        // Criado: vai para o resumo, onde fica o botão de publicar.
         if (!event && result.data) router.push(`/painel/eventos/${result.data.id}`);
         else router.refresh();
       } else if (result.conflict) {

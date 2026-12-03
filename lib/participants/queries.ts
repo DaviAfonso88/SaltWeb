@@ -1,39 +1,40 @@
-import { and, asc, count, desc, eq, ilike, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, inArray, ne, not, or, sql, type SQL } from "drizzle-orm";
 
 import { PAGE_SIZE } from "@/components/painel/Pagination";
 import { getDb } from "@/lib/db";
-import { entityHistory, events, participantGuardians, participantNotes, participants } from "@/lib/db/schema";
+import { entityHistory, events, participantGuardians, participantNotes, participants, registrations } from "@/lib/db/schema";
+import { FICHA_MODELS } from "@/lib/forms/ficha-config";
 import { normalizeKey, onlyDigits } from "@/lib/text";
 
 // Este módulo NUNCA lê `participant_health`: dados de saúde só passam por lib/participants/health.ts.
 
 const ageYears = sql<number | null>`case when ${participants.birthDate} is null then null else date_part('year', age(${participants.birthDate}))::int end`;
 
+// Nas duas condições abaixo o `sql` de dentro é necessário: em consulta de uma tabela só, o Drizzle tira o nome da
+// tabela das colunas do primeiro nível, e a subconsulta passaria a comparar com o `id` dela mesma.
+
 /** Menor de 18 anos sem nenhum responsável cadastrado. */
-const pendingGuardian = sql<boolean>`(${participants.birthDate} is not null
+export const pendingGuardian = sql<boolean>`${sql`(${participants.birthDate} is not null
   and date_part('year', age(${participants.birthDate})) < 18
-  and not exists (select 1 from ${participantGuardians} where ${participantGuardians.participantId} = ${participants.id}))`;
+  and not exists (select 1 from ${participantGuardians} where ${participantGuardians.participantId} = ${participants.id}))`}`;
+
+/**
+ * A inscrição do participante foi cancelada: ele sai das listas, contagens e exportações, mas o cadastro e a
+ * ficha ficam guardados. Reativar a inscrição traz a pessoa de volta sem mudar nada aqui.
+ */
+export const registrationCancelled = sql<boolean>`${sql`exists (select 1 from ${registrations}
+  where ${registrations.id} = ${participants.registrationId} and ${registrations.status} = 'cancelled')`}`;
 
 const like = (text: string) => `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
+/** Eventos que têm participantes: os de modelo com ficha de saúde (acampamento e projeto). */
 export async function listCampEvents() {
-  const rows = await getDb()
-    .select({
-      id: events.id,
-      title: events.title,
-      startsAt: events.startsAt,
-      endsAt: events.endsAt,
-      total: count(participants.id),
-    })
+  return getDb()
+    .select({ id: events.id, title: events.title })
     .from(events)
-    .leftJoin(participants, eq(participants.eventId, events.id))
-    .where(eq(events.formModel, "acampamento"))
-    .groupBy(events.id)
+    .where(inArray(events.formModel, [...FICHA_MODELS]))
     .orderBy(desc(events.startsAt));
-  return rows;
 }
-
-export type CampEventOption = Awaited<ReturnType<typeof listCampEvents>>[number];
 
 export type ParticipantFilters = {
   eventId: string;
@@ -42,11 +43,13 @@ export type ParticipantFilters = {
   city?: string;
   sex?: "M" | "F";
   pendingGuardian?: boolean;
+  /** Só quem teve a inscrição cancelada; sem isso, essas pessoas ficam de fora. */
+  cancelled?: boolean;
   page: number;
 };
 
 function filtersToWhere(f: Omit<ParticipantFilters, "page">): SQL {
-  const conds: SQL[] = [eq(participants.eventId, f.eventId)];
+  const conds: SQL[] = [eq(participants.eventId, f.eventId), f.cancelled ? registrationCancelled : not(registrationCancelled)];
   const term = f.q?.trim();
   if (term) {
     const digits = onlyDigits(term);
@@ -112,19 +115,20 @@ export async function listParticipantsForExport(filters: Omit<ParticipantFilters
     .orderBy(asc(participants.nameKey), asc(participants.number));
 }
 
-/** Valores distintos de igreja e cidade do acampamento, para os filtros. */
-export async function getFilterOptions(eventId: string) {
+/** Valores distintos de igreja e cidade do evento, para os filtros. */
+export async function getFilterOptions(eventId: string, cancelled = false) {
   const db = getDb();
+  const listed = and(eq(participants.eventId, eventId), cancelled ? registrationCancelled : not(registrationCancelled));
   const [churches, cities] = await Promise.all([
     db
       .selectDistinct({ value: participants.church })
       .from(participants)
-      .where(and(eq(participants.eventId, eventId), sql`${participants.church} is not null`))
+      .where(and(listed, sql`${participants.church} is not null`))
       .orderBy(asc(participants.church)),
     db
       .selectDistinct({ value: participants.city })
       .from(participants)
-      .where(and(eq(participants.eventId, eventId), sql`${participants.city} is not null`))
+      .where(and(listed, sql`${participants.city} is not null`))
       .orderBy(asc(participants.city)),
   ]);
   return {
@@ -136,9 +140,10 @@ export async function getFilterOptions(eventId: string) {
 export async function getParticipant(id: string) {
   const db = getDb();
   const [row] = await db
-    .select({ participant: participants, event: { id: events.id, title: events.title }, age: ageYears })
+    .select({ participant: participants, event: { id: events.id, title: events.title }, age: ageYears, registrationStatus: registrations.status })
     .from(participants)
     .innerJoin(events, eq(events.id, participants.eventId))
+    .leftJoin(registrations, eq(registrations.id, participants.registrationId))
     .where(eq(participants.id, id))
     .limit(1);
   if (!row) return null;
@@ -159,6 +164,7 @@ export async function getParticipant(id: string) {
     ...row.participant,
     event: row.event,
     age: row.age,
+    registrationCancelled: row.registrationStatus === "cancelled",
     guardians,
     notes,
     history,
@@ -168,7 +174,7 @@ export async function getParticipant(id: string) {
 
 export type ParticipantDetail = NonNullable<Awaited<ReturnType<typeof getParticipant>>>;
 
-/** Outros participantes do mesmo acampamento, para escolher com quem mesclar. */
+/** Outros participantes do mesmo evento, para escolher com quem mesclar. */
 export async function searchParticipantsForMerge(eventId: string, excludeId: string, q: string) {
   const term = q.trim();
   if (term.length < 2) return [];
@@ -182,12 +188,22 @@ export async function searchParticipantsForMerge(eventId: string, excludeId: str
 
 const topN = <T extends { total: number }>(rows: T[], n = 8): T[] => rows.slice(0, n);
 
+/** Menores de idade do evento sem responsável cadastrado (sem contar inscrições canceladas). */
+export async function countPendingGuardians(eventId: string): Promise<number> {
+  const [row] = await getDb()
+    .select({ total: count() })
+    .from(participants)
+    .where(filtersToWhere({ eventId, pendingGuardian: true }));
+  return row.total;
+}
+
 export async function getCampStats(eventId: string) {
   const db = getDb();
-  const ofEvent = eq(participants.eventId, eventId);
+  const ofEvent = and(eq(participants.eventId, eventId), not(registrationCancelled));
 
-  const [[totals], bySex, byAge, byChurch, byCity] = await Promise.all([
+  const [[totals], [cancelled], bySex, byAge, byChurch, byCity] = await Promise.all([
     db.select({ total: count(), pending: sql<number>`count(*) filter (where ${pendingGuardian})::int` }).from(participants).where(ofEvent),
+    db.select({ total: count() }).from(participants).where(and(eq(participants.eventId, eventId), registrationCancelled)),
     db.select({ sex: participants.sex, total: count() }).from(participants).where(ofEvent).groupBy(participants.sex),
     db
       .select({
@@ -222,6 +238,8 @@ export async function getCampStats(eventId: string) {
 
   return {
     total: totals?.total ?? 0,
+    /** Guardados por causa de inscrição cancelada; não entram em nenhum outro número daqui. */
+    cancelled: cancelled?.total ?? 0,
     pendingGuardian: totals?.pending ?? 0,
     male: sexTotal("M"),
     female: sexTotal("F"),

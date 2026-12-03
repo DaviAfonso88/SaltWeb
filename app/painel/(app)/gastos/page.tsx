@@ -1,14 +1,14 @@
-import { z } from "zod";
-
 import { EmptyState } from "@/components/painel/EmptyState";
-import { EventPicker } from "@/components/painel/EventPicker";
-import { DeleteExpense } from "@/components/painel/gastos/DeleteExpense";
+import { EventHeader, SectionBar } from "@/components/painel/evento/EventHeader";
+import { BudgetPanel } from "@/components/painel/gastos/BudgetPanel";
 import { ExpenseForm } from "@/components/painel/gastos/ExpenseForm";
+import { ExpenseItem } from "@/components/painel/gastos/ExpenseItem";
 import { PageHeader } from "@/components/painel/PageHeader";
 import { can, requirePermission } from "@/lib/auth/guard";
+import { pickEvent } from "@/lib/events/panel";
 import { listExpenses } from "@/lib/expenses/queries";
 import { formatCurrency } from "@/lib/format";
-import { getEventPaymentSummary, listEventsWithRegistrations } from "@/lib/registrations/queries";
+import { getEventPaymentSummary } from "@/lib/registrations/queries";
 import { cn } from "@/lib/utils";
 
 export const metadata = { title: "Gastos" };
@@ -25,15 +25,12 @@ function Figure({ label, value, hint, negative }: { label: string; value: string
   );
 }
 
-/** `spentOn` é só a data (AAAA-MM-DD): formatar sem passar por fuso. */
-const shortDate = (date: string) => date.split("-").reverse().join("/");
-
 export default async function ExpensesPage({ searchParams }: { searchParams: Promise<{ evento?: string }> }) {
   const user = await requirePermission("gastos.ver");
   const sp = await searchParams;
 
-  const events = await listEventsWithRegistrations();
-  if (!events.length) {
+  const { events, event } = await pickEvent(user, "gastos", sp.evento);
+  if (!event) {
     return (
       <>
         <PageHeader title="Gastos" />
@@ -42,9 +39,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
     );
   }
 
-  const requested = z.string().uuid().safeParse(sp.evento).success ? events.find((e) => e.id === sp.evento) : undefined;
-  const event = requested ?? events.find((e) => e.formModel) ?? events[0];
-  const [{ rows, totalCents }, payments] = await Promise.all([listExpenses(event.id), getEventPaymentSummary(event.id)]);
+  const [{ rows, totalCents, budgetCents, byCategory, owed }, payments] = await Promise.all([listExpenses(event.id), getEventPaymentSummary(event.id)]);
 
   // Dinheiro de inscrições canceladas fica fora: pode ter sido devolvido.
   const balance = payments.receivedCents - totalCents;
@@ -52,8 +47,8 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
 
   return (
     <>
-      <PageHeader title="Gastos" description="Quanto o evento arrecadou nas inscrições e quanto já foi gasto." />
-      <EventPicker events={events} selected={event.id} />
+      <EventHeader user={user} events={events} event={event} section="gastos" />
+      <SectionBar description="Quanto o evento arrecadou nas inscrições e quanto já foi gasto." />
 
       <dl className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Figure label="Arrecadado" value={formatCurrency(payments.receivedCents)} hint="pagamentos com baixa" />
@@ -63,6 +58,47 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
       </dl>
 
       <div className="grid max-w-3xl gap-6">
+        <BudgetPanel key={event.id} eventId={event.id} budgetCents={budgetCents} spentCents={totalCents} canManage={canManage} />
+
+        {owed.length ? (
+          <section aria-labelledby="reembolso-titulo" className="rounded-2xl border border-border bg-card p-4 sm:p-6">
+            <h2 id="reembolso-titulo" className="font-display text-lg font-semibold">
+              A reembolsar
+            </h2>
+            <ul className="mt-2 grid divide-y divide-border">
+              {owed.map((p) => (
+                <li key={p.name} className="flex flex-wrap items-baseline justify-between gap-x-3 py-2 last:pb-0">
+                  <span className="font-semibold">{p.name}</span>
+                  <span className="text-sm tabular-nums text-text-2">
+                    <strong className="font-semibold text-foreground">{formatCurrency(p.cents)}</strong> · {p.count} {p.count === 1 ? "compra" : "compras"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
+        {byCategory.length > 1 ? (
+          <section aria-labelledby="categorias-titulo" className="rounded-2xl border border-border bg-card p-4 sm:p-6">
+            <h2 id="categorias-titulo" className="font-display text-lg font-semibold">
+              Por categoria
+            </h2>
+            <ul className="mt-3 grid gap-3">
+              {byCategory.map((c) => (
+                <li key={c.name} className="grid gap-1">
+                  <div className="flex items-baseline justify-between gap-3 text-sm">
+                    <span>{c.name}</span>
+                    <span className="font-semibold tabular-nums">{formatCurrency(c.cents)}</span>
+                  </div>
+                  <div aria-hidden className="h-1.5 overflow-hidden rounded-full bg-muted">
+                    <div className="h-full rounded-full bg-primary" style={{ width: `${Math.round((c.cents / byCategory[0].cents) * 100)}%` }} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
         {canManage ? <ExpenseForm key={event.id} eventId={event.id} /> : null}
 
         {rows.length ? (
@@ -72,24 +108,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
             </h2>
             <ul className="grid divide-y divide-border">
               {rows.map((r) => (
-                <li key={r.id} className="flex items-center justify-between gap-3 py-3 last:pb-0">
-                  <div className="min-w-0">
-                    <p className="break-words font-semibold">{r.description}</p>
-                    <p className="text-xs text-text-3">
-                      {[
-                        r.spentOn ? shortDate(r.spentOn) : null,
-                        r.paidBy ? `pago por ${r.paidBy}` : null,
-                        r.createdByLabel ? `lançado por ${r.createdByLabel}` : null,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    <span className="font-semibold tabular-nums">{formatCurrency(r.amountCents)}</span>
-                    {canManage ? <DeleteExpense id={r.id} description={r.description} /> : null}
-                  </div>
-                </li>
+                <ExpenseItem key={r.id} expense={r} canManage={canManage} />
               ))}
             </ul>
           </section>

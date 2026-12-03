@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 
+import { RememberEvent } from "@/components/painel/evento/RememberEvent";
 import { PageHeader } from "@/components/painel/PageHeader";
 import { EmergencyContactForm } from "@/components/painel/participantes/EmergencyContactForm";
 import { Section } from "@/components/painel/participantes/Field";
@@ -14,6 +15,7 @@ import { NotesPanel } from "@/components/painel/participantes/NotesPanel";
 import { ParticipantTabs, type ParticipantTab, type TabItem } from "@/components/painel/participantes/ParticipantTabs";
 import { ParticipantForm } from "@/components/painel/participantes/ParticipantForm";
 import { can, requirePermission } from "@/lib/auth/guard";
+import { getCheckIn } from "@/lib/checkin/queries";
 import { formatDateTime } from "@/lib/format";
 import { EMPTY_HEALTH, getParticipantHealth } from "@/lib/participants/health";
 import { getParticipant } from "@/lib/participants/queries";
@@ -30,7 +32,7 @@ export default async function ParticipantPage({ params, searchParams }: { params
   const { aba } = await searchParams;
   if (!z.string().uuid().safeParse(id).success) notFound();
 
-  const p = await getParticipant(id);
+  const [p, checkIn] = await Promise.all([getParticipant(id), getCheckIn(id)]);
   if (!p) notFound();
 
   const canEdit = can(user, "participantes.editar");
@@ -75,16 +77,37 @@ export default async function ParticipantPage({ params, searchParams }: { params
 
   return (
     <>
+      <RememberEvent id={p.event.id} />
       <PageHeader title={p.name} description={description} />
       <Link href={`/painel/participantes?evento=${p.event.id}`} className="mb-6 inline-flex min-h-11 items-center text-sm font-semibold text-purple hover:text-purple-dark">
         ← Voltar aos participantes
       </Link>
 
-      {p.pendingGuardian ? (
+      {checkIn ? (
+        <p className="mb-6 rounded-xl bg-success-tint px-4 py-3 text-sm">
+          <strong>Chegou</strong> em {formatDateTime(checkIn.checkedInAt)}
+          {checkIn.checkedInByLabel ? ` · marcado por ${checkIn.checkedInByLabel}` : ""}.
+        </p>
+      ) : null}
+
+      {p.registrationCancelled ? (
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-x-4 rounded-xl border border-border bg-muted px-4 py-2 text-sm">
+          <p className="min-w-0 py-1">
+            <strong>Inscrição cancelada.</strong> Esta pessoa está fora das listas e dos números, mas o cadastro e a ficha continuam guardados.
+          </p>
+          {p.registrationId && can(user, "inscricoes.ver") ? (
+            <Link href={`/painel/inscricoes/${p.registrationId}`} className="inline-flex min-h-11 items-center font-semibold text-purple hover:text-purple-dark">
+              Ver a inscrição
+            </Link>
+          ) : null}
+        </div>
+      ) : null}
+
+      {p.pendingGuardian && !p.registrationCancelled ? (
         <div role="alert" className="mb-6 flex items-start gap-3 rounded-xl border border-warning/40 bg-warning-tint p-4 text-sm">
           <TriangleAlert className="mt-0.5 size-5 shrink-0 text-warning" aria-hidden />
           <p>
-            <strong>Menor de idade sem responsável cadastrado.</strong> Adicione ao menos um responsável antes do acampamento.
+            <strong>Menor de idade sem responsável cadastrado.</strong> Adicione ao menos um responsável antes do evento.
           </p>
         </div>
       ) : null}

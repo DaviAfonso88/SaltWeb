@@ -7,8 +7,8 @@ import { todayInSaoPaulo } from "@/lib/format";
 import { getFestaAvailability, type FestaAvailability } from "@/lib/forms/availability";
 import { festaShortages } from "@/lib/forms/festa";
 import { festaContribuicao, type FestaContribuicao } from "@/lib/forms/festa-lembrete";
-import { acampamentoConfigSchema } from "@/lib/forms/acampamento";
 import { isMinor, parseFicha, type Ficha } from "@/lib/forms/ficha";
+import { eventFicha, hasFicha } from "@/lib/forms/ficha-config";
 import { getFormModel } from "@/lib/forms/registry";
 import type { Installment } from "@/lib/forms/types";
 import { createParticipantFromRegistration } from "@/lib/participants/enroll";
@@ -32,7 +32,7 @@ const baseSchema = z.object({
     .transform((v) => (v ? v : undefined))
     .refine((v) => v === undefined || z.string().email().safeParse(v).success, "Informe um e-mail válido."),
   respostas: z.unknown(),
-  // Só acampamento: ficha de saúde e responsáveis (nunca vão para as respostas da inscrição).
+  // Acampamento e projeto: ficha de saúde e responsáveis (nunca vão para as respostas da inscrição).
   saude: z.unknown().optional(),
   responsaveis: z.unknown().optional(),
   extras: z.unknown().optional(),
@@ -100,11 +100,11 @@ export async function submitRegistration(slug: string, body: unknown, { fromPane
     const answers = model.parseAnswers(event.formConfig, common.data.respostas ?? {});
     if (!answers.success) return validation(collect(answers.error, "respostas"));
 
-    // Acampamento: a inscrição só é aceita junto com a ficha de saúde (e o responsável, se menor de 18).
+    // Acampamento e projeto: a inscrição só é aceita junto com a ficha de saúde (e o responsável, se menor de 18).
     let ficha: Ficha | null = null;
-    if (model.id === "acampamento") {
+    if (hasFicha(model.id)) {
       const minor = isMinor(Number(answers.data.idade));
-      const extras = acampamentoConfigSchema.parse(event.formConfig).ficha.extras;
+      const { extras } = eventFicha(event.formConfig);
       const parsedFicha = parseFicha({ saude: common.data.saude, responsaveis: common.data.responsaveis, extras: common.data.extras }, minor, extras);
       if (!parsedFicha.success) return validation(collect(parsedFicha.error));
       ficha = parsedFicha.data;

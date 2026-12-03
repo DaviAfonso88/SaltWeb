@@ -1,8 +1,9 @@
-import { CalendarDays, ClipboardList, ExternalLink, Mail, Plus, TriangleAlert, UserPlus } from "lucide-react";
+import { ExternalLink, Plus, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 
-import { ActivityList, Panel, StatTile } from "@/components/painel/dashboard/blocks";
+import { ActivityList, Panel } from "@/components/painel/dashboard/blocks";
 import { EventOverview, type EventLinks } from "@/components/painel/dashboard/EventOverview";
+import { TodayList } from "@/components/painel/dashboard/TodayList";
 import { WeeklyBars } from "@/components/painel/dashboard/WeeklyBars";
 import { PageHeader } from "@/components/painel/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -15,7 +16,9 @@ import {
   listUpcomingEventsOverview,
   type EventOverviewData,
 } from "@/lib/dashboard/queries";
+import { CHECKIN_VIEW } from "@/lib/checkin/permissions";
 import { timeAgo } from "@/lib/dashboard/time";
+import { listToday } from "@/lib/dashboard/today";
 import { formatDate, formatMonth } from "@/lib/format";
 import { listRetentionWarnings } from "@/lib/participants/health";
 import { getProgramacoesAdmin } from "@/lib/programacoes/queries";
@@ -26,8 +29,6 @@ import { cn } from "@/lib/utils";
 export const metadata = { title: "Dashboard" };
 
 const todayFmt = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "long", day: "numeric", month: "long" });
-
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 export default async function DashboardPage() {
   const user = await requireUser();
@@ -43,7 +44,16 @@ export default async function DashboardPage() {
   const seeVisitors = can(user, "visitantes.ver");
   const manageDevotionals = can(user, "devocionais.gerenciar");
 
-  const [events, registrations, visitors, messages, devotional, programacoes, retention] = await Promise.all([
+  const [todo, events, registrations, visitors, messages, devotional, programacoes, retention] = await Promise.all([
+    listToday({
+      userId: user.id,
+      registrations: seeRegistrations,
+      guardians: can(user, "participantes.ver"),
+      presence: canAny(user, CHECKIN_VIEW),
+      visitors: seeVisitors,
+      messages: seeMessages,
+      expenses: seeExpenses,
+    }),
     seeEvents
       ? listUpcomingEventsOverview({
           drafts: manageEvents || seeRegistrations,
@@ -58,7 +68,7 @@ export default async function DashboardPage() {
     seeMessages ? getMessageActivity() : null,
     manageDevotionals ? getDevotionalStatus() : null,
     getProgramacoesAdmin(),
-    // Fichas de saúde de acampamentos encerrados há mais de 60 dias: lembrete de exclusão manual.
+    // Fichas de saúde de acampamentos e projetos encerrados há mais de 60 dias: lembrete de exclusão manual.
     can(user, "participantes.excluir") ? listRetentionWarnings() : [],
   ]);
 
@@ -75,11 +85,10 @@ export default async function DashboardPage() {
       manageRegistrations && festa ? { label: "Nova inscrição", href: `/painel/inscricoes/novo${query}` } : null,
       seeStock && festa ? { label: "Estoque", href: `/painel/estoque${query}` } : null,
       seeExpenses ? { label: "Gastos", href: `/painel/gastos${query}` } : null,
-      manageEvents ? { label: "Editar evento", href: `/painel/eventos/${event.id}` } : null,
+      manageEvents ? { label: "Configurar", href: `/painel/eventos/${event.id}/configurar` } : null,
     ].filter((link) => link !== null);
   }
 
-  const hasTiles = !!(registrations || messages || visitors || events);
   const hasMain = !!(events || registrations || visitors);
   const today = todayFmt.format(new Date());
 
@@ -101,10 +110,10 @@ export default async function DashboardPage() {
       ) : null}
 
       {messages ? (
-        <Panel id="mensagens-titulo" title="Mensagens novas" link={{ href: "/painel/mensagens", label: "Ver todas" }}>
+        <Panel id="mensagens-titulo" title="Aguardando resposta" link={{ href: "/painel/mensagens?situacao=aguardando", label: "Ver todas" }}>
           <ActivityList
-            empty="Nenhuma mensagem nova."
-            items={messages.latest.map((m) => ({
+            empty="Todas as mensagens foram respondidas."
+            items={messages.oldest.map((m) => ({
               key: m.id,
               title: m.name,
               detail: m.kind === "servir" ? "Quero servir" : "Contato",
@@ -191,7 +200,7 @@ export default async function DashboardPage() {
                 Dados de saúde para excluir
               </h2>
               <p className="text-sm">
-                Estes acampamentos terminaram há mais de 60 dias e ainda guardam fichas de saúde. Exporte o que precisar e exclua os participantes para não manter dados sensíveis sem necessidade.
+                Estes eventos terminaram há mais de 60 dias e ainda guardam fichas de saúde. Exporte o que precisar e exclua os participantes para não manter dados sensíveis sem necessidade.
               </p>
               <ul className="grid gap-1 text-sm">
                 {retention.map((r) => (
@@ -210,49 +219,7 @@ export default async function DashboardPage() {
         </section>
       ) : null}
 
-      {hasTiles ? (
-        <div className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-          {registrations ? (
-            <StatTile
-              label="Inscrições pendentes"
-              value={registrations.pending}
-              hint={`${plural(registrations.lastSevenDays, "nova", "novas")} em 7 dias`}
-              href={registrations.busiestEventId ? `/painel/inscricoes?evento=${registrations.busiestEventId}&situacao=pending` : "/painel/inscricoes"}
-              icon={ClipboardList}
-              attention={registrations.pending > 0}
-            />
-          ) : null}
-          {messages ? (
-            <StatTile
-              label="Mensagens novas"
-              value={messages.unread}
-              hint={messages.latest[0] ? `última ${timeAgo(messages.latest[0].createdAt)}` : "tudo lido"}
-              href="/painel/mensagens"
-              icon={Mail}
-              attention={messages.unread > 0}
-            />
-          ) : null}
-          {visitors ? (
-            <StatTile
-              label="Visitantes sem contato"
-              value={visitors.waiting}
-              hint={visitors.late ? `${visitors.late} há mais de 7 dias` : visitors.waiting ? "todos desta semana" : "todos contatados"}
-              href="/painel/visitantes?situacao=new"
-              icon={UserPlus}
-              attention={visitors.waiting > 0}
-            />
-          ) : null}
-          {events ? (
-            <StatTile
-              label="Próximos eventos"
-              value={events.published}
-              hint={`${events.open} com inscrições abertas`}
-              href={manageEvents ? "/painel/eventos" : "#eventos-titulo"}
-              icon={CalendarDays}
-            />
-          ) : null}
-        </div>
-      ) : null}
+      <TodayList items={todo} />
 
       {hasMain ? (
         <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">

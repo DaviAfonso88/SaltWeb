@@ -9,7 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import type { AcampamentoConfig } from "@/lib/forms/acampamento";
 
 import { FichaConfigEditor } from "./FichaConfigEditor";
-import { ConfigErrors, MoneyField, NumberField, type ConfigEditorProps } from "./fields";
+import { ConfigErrors, DateField, MoneyField, NumberField, type ConfigEditorProps } from "./fields";
 
 export function AcampamentoConfigEditor({ value, onChange, errors, disabled }: ConfigEditorProps<AcampamentoConfig>) {
   const set = (patch: Partial<AcampamentoConfig>) => onChange({ ...value, ...patch });
@@ -111,9 +111,17 @@ export function AcampamentoConfigEditor({ value, onChange, errors, disabled }: C
             Aceitar pagamento no crédito
           </Label>
         </div>
+        <DateField
+          id="primeiro-vencimento"
+          label="Primeiro vencimento"
+          className="sm:col-span-3 sm:max-w-md"
+          value={value.primeiroVencimento ?? ""}
+          onChange={(primeiroVencimento) => set({ primeiroVencimento })}
+          hint="As parcelas vencem neste dia e depois mês a mês, nunca depois do começo do evento. O que vencer sem baixa aparece como atrasado. Vazio = sem vencimento. Cartão de crédito não entra."
+        />
       </fieldset>
 
-      <FichaConfigEditor value={value.ficha} onChange={(ficha) => set({ ficha })} disabled={disabled} />
+      <FichaConfigEditor model="acampamento" value={value.ficha} onChange={(ficha) => set({ ficha })} disabled={disabled} />
 
       <ConfigErrors errors={errors} />
     </div>

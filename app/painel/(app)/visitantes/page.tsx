@@ -2,11 +2,14 @@ import Link from "next/link";
 
 import { DataTable, type Column } from "@/components/painel/DataTable";
 import { EmptyState } from "@/components/painel/EmptyState";
+import { OwnerCell } from "@/components/painel/followup/OwnerCell";
 import { PageHeader } from "@/components/painel/PageHeader";
 import { Pagination, parsePage } from "@/components/painel/Pagination";
+import { SearchForm } from "@/components/painel/SearchForm";
 import { StatusBadge, VISITOR_STATUS } from "@/components/painel/StatusBadge";
 import { requirePermission } from "@/lib/auth/guard";
 import { formatDateTime } from "@/lib/format";
+import { OWNER_FILTERS, OWNER_LABEL } from "@/lib/followup/options";
 import { cn } from "@/lib/utils";
 import { AGE_GROUPS, interestLabels } from "@/lib/visitors/options";
 import { listVisitors, VISITOR_STATUSES } from "@/lib/visitors/queries";
@@ -18,20 +21,28 @@ type Row = Awaited<ReturnType<typeof listVisitors>>["rows"][number];
 const STATUS_CHIP: Record<string, string> = { new: "Novos", contacted: "Contatados", archived: "Arquivados" };
 const groupShort = (value: string) => AGE_GROUPS.find((g) => g.value === value)?.short ?? value;
 
-export default async function VisitorsPage({ searchParams }: { searchParams: Promise<{ situacao?: string; grupo?: string; page?: string }> }) {
-  await requirePermission("visitantes.ver");
+type SearchParams = { situacao?: string; grupo?: string; resp?: string; q?: string; page?: string };
+
+export default async function VisitorsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const user = await requirePermission("visitantes.ver");
   const sp = await searchParams;
   const status = VISITOR_STATUSES.find((s) => s === sp.situacao);
   const group = AGE_GROUPS.find((g) => g.value === sp.grupo)?.value;
+  const owner = OWNER_FILTERS.find((o) => o === sp.resp);
+  const q = sp.q?.trim().slice(0, 100) || undefined;
   const page = parsePage(sp.page);
-  const { rows, total } = await listVisitors({ status, group, page });
+  const { rows, total } = await listVisitors({ status, group, owner, userId: user.id, q, page });
+  const filtered = Boolean(status || group || owner || q);
 
-  const href = (extra: { situacao?: string; grupo?: string }) => {
+  const href = (extra: { situacao?: string; grupo?: string; resp?: string }) => {
     const p = new URLSearchParams();
     const s = "situacao" in extra ? extra.situacao : status;
     const g = "grupo" in extra ? extra.grupo : group;
     if (s) p.set("situacao", s);
     if (g) p.set("grupo", g);
+    const r = "resp" in extra ? extra.resp : owner;
+    if (r) p.set("resp", r);
+    if (q) p.set("q", q);
     const qs = p.toString();
     return qs ? `/painel/visitantes?${qs}` : "/painel/visitantes";
   };
@@ -71,6 +82,7 @@ export default async function VisitorsPage({ searchParams }: { searchParams: Pro
         </div>
       ),
     },
+    { key: "owner", header: "Acompanhamento", cell: (v) => <OwnerCell name={v.assigneeName} nextStep={v.nextStep} followUpOn={v.followUpOn} /> },
     { key: "date", header: "Recebido em", hideOnMobile: true, cell: (v) => formatDateTime(v.createdAt) },
   ];
 
@@ -79,6 +91,7 @@ export default async function VisitorsPage({ searchParams }: { searchParams: Pro
       <PageHeader title="Visitantes" description="Quem deixou o contato pelo cadastro de visitante do site (/visitante)." />
 
       <div className="mb-4 grid gap-3">
+        <SearchForm label="Buscar por nome, bairro ou telefone" query={q} hidden={{ situacao: status, grupo: group, resp: owner }} />
         <nav aria-label="Filtrar por situação" className="flex flex-wrap gap-2">
           <Link href={href({ situacao: undefined })} aria-current={!status ? "page" : undefined} className={chip(!status)}>
             Todos
@@ -86,6 +99,16 @@ export default async function VisitorsPage({ searchParams }: { searchParams: Pro
           {VISITOR_STATUSES.map((s) => (
             <Link key={s} href={href({ situacao: s })} aria-current={status === s ? "page" : undefined} className={chip(status === s)}>
               {STATUS_CHIP[s]}
+            </Link>
+          ))}
+        </nav>
+        <nav aria-label="Filtrar por responsável" className="flex flex-wrap gap-2">
+          <Link href={href({ resp: undefined })} aria-current={!owner ? "page" : undefined} className={chip(!owner)}>
+            Qualquer responsável
+          </Link>
+          {OWNER_FILTERS.map((o) => (
+            <Link key={o} href={href({ resp: o })} aria-current={owner === o ? "page" : undefined} className={chip(owner === o)}>
+              {OWNER_LABEL[o]}
             </Link>
           ))}
         </nav>
@@ -104,14 +127,14 @@ export default async function VisitorsPage({ searchParams }: { searchParams: Pro
       {rows.length ? (
         <>
           <DataTable columns={columns} rows={rows} rowKey={(v) => v.id} caption="Visitantes cadastrados" />
-          <Pagination page={page} total={total} basePath="/painel/visitantes" params={{ situacao: status, grupo: group }} />
+          <Pagination page={page} total={total} basePath="/painel/visitantes" params={{ situacao: status, grupo: group, resp: owner, q }} />
         </>
       ) : (
         <EmptyState
-          title={status || group ? "Nenhum visitante com esses filtros" : "Nenhum visitante ainda"}
+          title={filtered ? "Nenhum visitante com esses filtros" : "Nenhum visitante ainda"}
           description={
-            status || group
-              ? "Tente trocar a situação ou o grupo."
+            filtered
+              ? "Tente limpar a busca ou trocar os filtros."
               : "Quando alguém preencher o cadastro em /visitante (pelo QR Code da recepção, por exemplo), aparece aqui."
           }
         />

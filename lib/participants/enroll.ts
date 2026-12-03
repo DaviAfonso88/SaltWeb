@@ -7,7 +7,7 @@ import type { GuardianInput, HealthInput } from "./schemas";
 
 // Módulo sem diretiva: usado dentro de transações (inscrição pública e ações do painel).
 
-/** Próximo número sequencial do acampamento; serializa criações concorrentes no mesmo evento. */
+/** Próximo número sequencial do evento; serializa criações concorrentes no mesmo evento. */
 export async function nextParticipantNumber(tx: Tx, eventId: string): Promise<number> {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`participants:${eventId}`}))`);
   const [row] = await tx

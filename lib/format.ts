@@ -33,6 +33,8 @@ const toDate = (d: DateInput) => (d instanceof Date ? d : new Date(d));
 export const formatDate = (d: DateInput) => dateFmt.format(toDate(d));
 export const formatDateLong = (d: DateInput) => dateLongFmt.format(toDate(d));
 export const formatDateTime = (d: DateInput) => dateTimeFmt.format(toDate(d));
+/** Data sem hora (AAAA-MM-DD) → dd/mm/aaaa, sem passar por fuso. */
+export const formatDay = (date: string) => date.split("-").reverse().join("/");
 /** `reference` é uma data YYYY-MM-DD (dia 1 do mês). */
 export const formatMonth = (reference: string) => monthFmt.format(new Date(`${reference}T00:00:00Z`));
 export const formatCurrency = (cents: number) => currencyFmt.format(cents / 100);

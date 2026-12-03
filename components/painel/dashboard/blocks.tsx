@@ -1,41 +1,6 @@
-import { ArrowRight, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 
 import { cn } from "@/lib/utils";
-
-/** Número principal de uma área; leva para onde se resolve. */
-export function StatTile({
-  label,
-  value,
-  hint,
-  href,
-  icon: Icon,
-  attention = false,
-}: {
-  label: string;
-  value: number;
-  hint: string;
-  href: string;
-  icon: LucideIcon;
-  /** Há algo esperando ação: o ícone ganha destaque. */
-  attention?: boolean;
-}) {
-  return (
-    <Link href={href} className="group grid content-start gap-2 rounded-2xl border border-border bg-card p-4 transition-colors hover:border-primary/40 sm:p-5">
-      <span className="flex items-start justify-between gap-2">
-        <span className="text-sm font-medium text-text-2">{label}</span>
-        <span className={cn("inline-flex size-9 shrink-0 items-center justify-center rounded-xl", attention ? "bg-purple-tint text-purple-dark" : "bg-muted text-text-3")}>
-          <Icon className="size-[18px]" aria-hidden />
-        </span>
-      </span>
-      <span className="font-display text-4xl font-semibold leading-none tracking-tight">{value}</span>
-      <span className="flex items-end justify-between gap-2 text-xs text-text-3">
-        {hint}
-        <ArrowRight className="size-4 shrink-0 transition-transform group-hover:translate-x-0.5" aria-hidden />
-      </span>
-    </Link>
-  );
-}
 
 /** Cartão com título e atalho para a área completa. */
 export function Panel({

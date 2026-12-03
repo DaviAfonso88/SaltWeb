@@ -3,7 +3,7 @@ import { unstable_cache } from "next/cache";
 
 import { TAGS } from "@/lib/cache-tags";
 import { getDb } from "@/lib/db";
-import { events, participants, registrations } from "@/lib/db/schema";
+import { eventExpenses, events, participants, registrations } from "@/lib/db/schema";
 
 type EventRow = typeof events.$inferSelect;
 
@@ -124,6 +124,10 @@ export async function listEventsAdmin(filter: { publication?: EventRow["publicat
       registrationOpen: events.registrationOpen,
       formModel: events.formModel,
       registrations: sql<number>`coalesce(${regCount.total}, 0)`.mapWith(Number),
+      /** Evento com inscrições, participantes ou gastos não pode ser excluído (a ação confere de novo). */
+      deletable: sql<boolean>`(${regCount.total} is null
+        and not exists (select 1 from ${participants} where ${participants.eventId} = ${events.id})
+        and not exists (select 1 from ${eventExpenses} where ${eventExpenses.eventId} = ${events.id}))`,
     })
     .from(events)
     .leftJoin(regCount, eq(regCount.eventId, events.id))

@@ -1,14 +1,15 @@
 "use client";
 
 import { HeartPulse, Plus, ShieldCheck, Trash2 } from "lucide-react";
-import { useId } from "react";
+import { useId, useState } from "react";
 
-import { ChoiceCards, FormSection, maskPhone, SelectInput, TextArea, TextInput, type Errors } from "@/components/forms/shared";
+import { changedKeys, ChoiceCards, FormSection, maskPhone, SelectInput, TextArea, TextInput, type Errors, type useRegistration } from "@/components/forms/shared";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
-import { BLOOD_TYPES, NOT_KNOWN, type PublicHealthInput } from "@/lib/forms/ficha";
-import { fichaAviso, fichaTexto, type FichaConfig, type FichaTextKey } from "@/lib/forms/ficha-config";
+import { calculateAge, todayInSaoPaulo } from "@/lib/format";
+import { BLOOD_TYPES, isMinor, NOT_KNOWN, parseFicha, type PublicHealthInput } from "@/lib/forms/ficha";
+import { fichaAviso, fichaTexto, type FichaConfig, type FichaModel, type FichaTextKey } from "@/lib/forms/ficha-config";
 import { HEALTH_CONDITIONS } from "@/lib/participants/import/aliases";
 
 type YesNo = "" | "sim" | "nao";
@@ -65,6 +66,50 @@ export type GuardianState = {
 
 export const emptyGuardian = (): GuardianState => ({ name: "", relationship: "", phone: "", whatsapp: "", email: "", address: "", notes: "" });
 
+/**
+ * Ficha de saúde e responsáveis de um formulário público (acampamento e projeto): guarda o estado,
+ * decide pela data de nascimento se o responsável é obrigatório e monta o que vai junto no envio.
+ */
+export function useFicha(reg: ReturnType<typeof useRegistration>, ficha: FichaConfig, dataNascimento: string) {
+  const [health, setHealth] = useState<HealthState>(emptyHealth);
+  const [guardians, setGuardians] = useState<GuardianState[]>(() => [emptyGuardian()]);
+
+  const today = todayInSaoPaulo();
+  // Menor de 18 anos: o responsável passa a ser obrigatório (o servidor confere a idade de novo).
+  const validBirth = /^\d{4}-\d{2}-\d{2}$/.test(dataNascimento) && dataNascimento >= "1900-01-01" && dataNascimento <= today;
+  const minor = validBirth && isMinor(calculateAge(dataNascimento));
+
+  function changeHealth(next: HealthState) {
+    const keys = changedKeys(health, next).flatMap((k) => {
+      if (k === "extras") return Object.keys({ ...health.extras, ...next.extras }).filter((id) => health.extras[id] !== next.extras[id]).map((id) => `extras.${id}`);
+      return k === "outrasCondicoes" || k === "condicoes" ? ["saude.condicoes", `saude.${k}`] : [`saude.${k}`];
+    });
+    reg.clearErrors(...keys);
+    setHealth(next);
+  }
+
+  function changeGuardians(next: GuardianState[]) {
+    const keys = next.flatMap((g, i) => (guardians[i] ? changedKeys(guardians[i], g).map((k) => `responsaveis.${i}.${k}`) : []));
+    reg.clearErrors("responsaveis", ...keys);
+    setGuardians(next);
+  }
+
+  /** O `extra` do envio: os campos além das respostas e os erros já validados no navegador. */
+  function payload() {
+    const parsed = parseFicha({ saude: health, responsaveis: minor ? guardians : [], extras: health.extras }, minor, ficha.extras);
+    const errors: Errors = {};
+    if (!parsed.success) {
+      for (const issue of parsed.error.issues) {
+        const key = issue.path.join(".") || "_";
+        (errors[key] ??= []).push(issue.message);
+      }
+    }
+    return { body: { saude: health, responsaveis: minor ? guardians : undefined, extras: health.extras }, errors };
+  }
+
+  return { health, guardians, minor, today, changeHealth, changeGuardians, payload };
+}
+
 const YES_NO = [
   { value: "sim" as const, label: "Sim" },
   { value: "nao" as const, label: "Não" },
@@ -100,6 +145,7 @@ export function HealthSection({
   onChange,
   errors,
   ficha,
+  model,
 }: {
   step: number;
   value: HealthState;
@@ -107,18 +153,20 @@ export function HealthSection({
   errors: Errors;
   /** Textos e perguntas extras configurados no evento. */
   ficha: FichaConfig;
+  /** Define os textos de fábrica (acampamento ou projeto). */
+  model: FichaModel;
 }) {
   const set = <K extends keyof HealthState>(key: K, v: HealthState[K]) => onChange({ ...value, [key]: v });
   const err = (key: string) => errors[`saude.${key}`];
   const conditionsId = useId();
-  const q = (key: FichaTextKey) => fichaTexto(ficha, key).pergunta;
-  const hint = (key: FichaTextKey) => fichaTexto(ficha, key).dica;
+  const q = (key: FichaTextKey) => fichaTexto(ficha, key, model).pergunta;
+  const hint = (key: FichaTextKey) => fichaTexto(ficha, key, model).dica;
 
   return (
     <FormSection step={step} title="Ficha de saúde" description="Obrigatória para concluir a inscrição. Responda todas as perguntas: se não houver nada a informar, marque “Não”.">
       <div className="flex gap-3 rounded-[10px] bg-sand p-4 text-sm text-text-2">
         <ShieldCheck className="mt-0.5 size-5 shrink-0 text-purple" aria-hidden />
-        <p>{fichaAviso(ficha)}</p>
+        <p>{fichaAviso(ficha, model)}</p>
       </div>
 
       <SelectInput

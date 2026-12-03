@@ -1,81 +1,76 @@
-import { Download, Package, Plus } from "lucide-react";
+import { Download, Plus } from "lucide-react";
 import Link from "next/link";
-import { z } from "zod";
 
 import { DataTable, type Column } from "@/components/painel/DataTable";
 import { EmptyState } from "@/components/painel/EmptyState";
+import { EventHeader, SectionBar } from "@/components/painel/evento/EventHeader";
+import { BulkBar, BulkSelection, SelectAll, SelectRow, SettledNotice } from "@/components/painel/inscricoes/BulkActions";
 import { DeleteAllRegistrations } from "@/components/painel/inscricoes/DeleteAllRegistrations";
+import { OverdueList } from "@/components/painel/inscricoes/OverdueList";
 import { PaymentSummary } from "@/components/painel/inscricoes/PaymentSummary";
 import { PageHeader } from "@/components/painel/PageHeader";
 import { Pagination, parsePage } from "@/components/painel/Pagination";
-import { StatusBadge } from "@/components/painel/StatusBadge";
+import { REGISTRATION_STATUS, StatusBadge } from "@/components/painel/StatusBadge";
+import { WhatsappButton } from "@/components/painel/WhatsappButton";
 import { Button } from "@/components/ui/button";
 import { can, requirePermission } from "@/lib/auth/guard";
+import { pickEvent } from "@/lib/events/panel";
 import { formatCurrency, formatDateTime } from "@/lib/format";
-import { paymentStatusLabel } from "@/lib/registrations/payment";
-import {
-  getEventPaymentSummary,
-  listEventsWithRegistrations,
-  listRegistrations,
-  REGISTRATION_STATUSES,
-  type RegistrationStatus,
-} from "@/lib/registrations/queries";
+import { listOverdue } from "@/lib/registrations/overdue";
+import { hasFicha } from "@/lib/forms/ficha-config";
+import { isSettled, paymentStatusLabel } from "@/lib/registrations/payment";
+import { getEventPaymentSummary, listRegistrations, REGISTRATION_STATUSES } from "@/lib/registrations/queries";
+import { registrationWhatsappUrl } from "@/lib/registrations/whatsapp";
 import { cn } from "@/lib/utils";
 
 export const metadata = { title: "Inscrições" };
 
-type SearchParams = { evento?: string; situacao?: string; q?: string; page?: string };
-
-const STATUS_LABEL: Record<RegistrationStatus, { label: string; tone: "warning" | "success" | "neutral" }> = {
-  pending: { label: "Pendente", tone: "warning" },
-  confirmed: { label: "Confirmada", tone: "success" },
-  cancelled: { label: "Cancelada", tone: "neutral" },
-};
+type SearchParams = { evento?: string; situacao?: string; ver?: string; q?: string; page?: string };
 
 export default async function RegistrationsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const user = await requirePermission("inscricoes.ver");
   const sp = await searchParams;
 
-  const events = await listEventsWithRegistrations();
-  if (!events.length) {
+  const { events, event } = await pickEvent(user, "inscricoes", sp.evento);
+  if (!event) {
     return (
       <>
         <PageHeader title="Inscrições" />
         <EmptyState
-          title="Nenhum evento ainda"
+          title="Nenhum evento com inscrição"
           description="Crie um evento com formulário de inscrição para receber respostas."
           action={
-            <Button asChild className="min-h-11 rounded-full">
-              <Link href="/painel/eventos/novo">Novo evento</Link>
-            </Button>
+            can(user, "eventos.gerenciar") ? (
+              <Button asChild className="min-h-11 rounded-full">
+                <Link href="/painel/eventos/novo">Novo evento</Link>
+              </Button>
+            ) : undefined
           }
         />
       </>
     );
   }
 
-  const requested = z.string().uuid().safeParse(sp.evento).success ? events.find((e) => e.id === sp.evento) : undefined;
-  const event = requested ?? events.find((e) => e.formModel) ?? events[0];
   const status = REGISTRATION_STATUSES.find((s) => s === sp.situacao);
   const q = sp.q?.trim().slice(0, 100) || undefined;
   const page = parsePage(sp.page);
 
-  const [{ rows, total, counts }, payments] = await Promise.all([
+  const [{ rows, total, counts }, payments, overdue] = await Promise.all([
     listRegistrations({ eventId: event.id, status, q, page }),
     getEventPaymentSummary(event.id),
+    listOverdue(event.id),
   ]);
+  const showOverdue = sp.ver === "atrasados";
+  const overdueIds = new Set(overdue.map((o) => o.id));
   const allCount = counts.pending + counts.confirmed + counts.cancelled;
+  const canManage = can(user, "inscricoes.gerenciar");
   const canExport = can(user, "inscricoes.exportar");
+  const festa = event.formModel === "festa";
 
-  const base = new URLSearchParams({ evento: event.id });
-  const withParams = (extra: Record<string, string | undefined>) => {
-    const p = new URLSearchParams(base);
+  const withParams = (extra: { situacao?: string }) => {
+    const p = new URLSearchParams({ evento: event.id });
     if (q) p.set("q", q);
-    if (status) p.set("situacao", status);
-    for (const [k, v] of Object.entries(extra)) {
-      if (v === undefined) p.delete(k);
-      else p.set(k, v);
-    }
+    if (extra.situacao) p.set("situacao", extra.situacao);
     return `/painel/inscricoes?${p.toString()}`;
   };
   const exportHref = (formato: "csv" | "pdf") => {
@@ -88,6 +83,7 @@ export default async function RegistrationsPage({ searchParams }: { searchParams
   type Row = (typeof rows)[number];
 
   const columns: Column<Row>[] = [
+    ...(canManage ? [{ key: "select", header: "Marcar", head: <SelectAll />, className: "w-11", cell: (r: Row) => <SelectRow id={r.id} name={r.name} /> }] : []),
     { key: "n", header: "Nº", cell: (r) => <span className="font-semibold tabular-nums">{r.number}</span> },
     {
       key: "name",
@@ -98,20 +94,34 @@ export default async function RegistrationsPage({ searchParams }: { searchParams
         </Link>
       ),
     },
-    { key: "phone", header: "Telefone", cell: (r) => r.phone },
     {
       key: "status",
       header: "Situação",
-      cell: (r) => <StatusBadge tone={STATUS_LABEL[r.status].tone}>{STATUS_LABEL[r.status].label}</StatusBadge>,
+      cell: (r) => <StatusBadge tone={REGISTRATION_STATUS[r.status].tone}>{REGISTRATION_STATUS[r.status].label}</StatusBadge>,
     },
-    { key: "value", header: "Valor", cell: (r) => (r.amountCents ? formatCurrency(r.amountCents) : "—") },
     {
-      key: "plan",
+      key: "payment",
       header: "Pagamento",
-      hideOnMobile: true,
-      cell: (r) => paymentStatusLabel(r.payment) ?? "—",
+      cell: (r) =>
+        r.amountCents ? (
+          <span className="grid">
+            <span className="tabular-nums">{formatCurrency(r.amountCents)}</span>
+            <span className="text-xs text-text-3">
+              {paymentStatusLabel(r.payment)}
+              {overdueIds.has(r.id) ? <span className="font-semibold text-destructive"> · atrasado</span> : null}
+            </span>
+          </span>
+        ) : (
+          "—"
+        ),
     },
     { key: "date", header: "Inscrito em", hideOnMobile: true, cell: (r) => formatDateTime(r.createdAt) },
+    { key: "phone", header: "Telefone", cell: (r) => r.phone },
+    {
+      key: "whatsapp",
+      header: "WhatsApp",
+      cell: (r) => <WhatsappButton href={registrationWhatsappUrl({ phone: r.phone, name: r.name, number: r.number, eventTitle: event.title })} name={r.name} />,
+    },
   ];
 
   const chip = (active: boolean) =>
@@ -122,98 +132,81 @@ export default async function RegistrationsPage({ searchParams }: { searchParams
 
   return (
     <>
-      <PageHeader
-        title="Inscrições"
-        description="Respostas dos formulários de cada evento."
+      <EventHeader user={user} events={events} event={event} section="inscricoes" />
+      <SectionBar
+        description={canManage ? "Marque uma ou mais inscrições para confirmar ou cancelar de uma vez." : "Quem se inscreveu neste evento."}
         actions={
           <>
-            {event.formModel === "festa" && can(user, "inscricoes.gerenciar") ? (
+            {festa && canManage ? (
               <Button asChild className="min-h-11 rounded-full">
                 <Link href={`/painel/inscricoes/novo?evento=${event.id}`}>
                   <Plus aria-hidden /> Nova inscrição
                 </Link>
               </Button>
             ) : null}
-            {event.formModel === "festa" ? (
-              <Button asChild variant="outline" className="min-h-11 rounded-full">
-                <Link href={`/painel/estoque?evento=${event.id}`}>
-                  <Package aria-hidden /> Estoque
-                </Link>
-              </Button>
+            {canExport && total > 0 ? (
+              <>
+                <Button asChild variant="outline" className="min-h-11 rounded-full">
+                  <a href={exportHref("csv")} download>
+                    <Download aria-hidden /> CSV
+                  </a>
+                </Button>
+                <Button asChild variant="outline" className="min-h-11 rounded-full">
+                  <a href={exportHref("pdf")} download>
+                    <Download aria-hidden /> PDF
+                  </a>
+                </Button>
+              </>
             ) : null}
-            {canExport ? (
-              total > 0 ? (
-                <>
-                  <Button asChild variant="outline" className="min-h-11 rounded-full">
-                    <a href={exportHref("csv")} download>
-                      <Download aria-hidden /> CSV
-                    </a>
-                  </Button>
-                  <Button asChild variant="outline" className="min-h-11 rounded-full">
-                    <a href={exportHref("pdf")} download>
-                      <Download aria-hidden /> PDF
-                    </a>
-                  </Button>
-                </>
-              ) : (
-                <p className="text-sm text-text-3">Nada para exportar com este filtro.</p>
-              )
-            ) : null}
-            {allCount && can(user, "inscricoes.gerenciar") ? (
-              <DeleteAllRegistrations
-                eventId={event.id}
-                eventTitle={event.title}
-                total={allCount}
-                keepsParticipants={event.formModel === "acampamento"}
-              />
+            {allCount && canManage ? (
+              <DeleteAllRegistrations eventId={event.id} eventTitle={event.title} total={allCount} keepsParticipants={hasFicha(event.formModel)} />
             ) : null}
           </>
         }
       />
 
-      <form method="get" className="mb-4 flex flex-wrap items-end gap-3">
-        {status ? <input type="hidden" name="situacao" value={status} /> : null}
-        <div className="grid gap-1.5">
-          <label htmlFor="evento" className="text-sm font-semibold">
-            Evento
-          </label>
-          <select id="evento" name="evento" defaultValue={event.id} className="min-h-11 rounded-xl border border-input bg-card px-3 text-sm">
-            {events.map((e) => (
-              <option key={e.id} value={e.id}>
-                {e.title}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="grid gap-1.5">
-          <label htmlFor="q" className="text-sm font-semibold">
-            Buscar por nome ou telefone
-          </label>
-          <input id="q" name="q" defaultValue={q} className="min-h-11 w-64 max-w-full rounded-xl border border-input bg-card px-3 text-sm" />
-        </div>
-        <button type="submit" className="min-h-11 rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground hover:bg-purple-dark">
-          Aplicar
-        </button>
-      </form>
-
       {payments.registrations || payments.cancelledPaidCents ? <PaymentSummary summary={payments} /> : null}
 
-      <nav aria-label="Filtrar por situação" className="mb-4 flex flex-wrap gap-2">
-        <Link href={withParams({ situacao: undefined, page: undefined })} aria-current={!status ? "page" : undefined} className={chip(!status)}>
-          Todas <span className="tabular-nums text-text-3">{allCount}</span>
-        </Link>
-        {REGISTRATION_STATUSES.map((s) => (
-          <Link key={s} href={withParams({ situacao: s, page: undefined })} aria-current={status === s ? "page" : undefined} className={chip(status === s)}>
-            {STATUS_LABEL[s].label} <span className="tabular-nums text-text-3">{counts[s]}</span>
+      <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+        <nav aria-label="Filtrar por situação" className="flex flex-wrap gap-2">
+          <Link href={withParams({})} aria-current={!status && !showOverdue ? "page" : undefined} className={chip(!status && !showOverdue)}>
+            Todas <span className="tabular-nums text-text-3">{allCount}</span>
           </Link>
-        ))}
-      </nav>
+          {REGISTRATION_STATUSES.map((s) => (
+            <Link key={s} href={withParams({ situacao: s })} aria-current={status === s && !showOverdue ? "page" : undefined} className={chip(status === s && !showOverdue)}>
+              {REGISTRATION_STATUS[s].label} <span className="tabular-nums text-text-3">{counts[s]}</span>
+            </Link>
+          ))}
+          {overdue.length || showOverdue ? (
+            <Link href={`/painel/inscricoes?evento=${event.id}&ver=atrasados`} aria-current={showOverdue ? "page" : undefined} className={chip(showOverdue)}>
+              Atrasados <span className="font-semibold tabular-nums text-destructive">{overdue.length}</span>
+            </Link>
+          ) : null}
+        </nav>
+        <form method="get" role="search" className={cn("flex flex-wrap items-end gap-2", showOverdue && "hidden")}>
+          <input type="hidden" name="evento" value={event.id} />
+          {status ? <input type="hidden" name="situacao" value={status} /> : null}
+          <div className="grid gap-1.5">
+            <label htmlFor="q" className="text-sm font-semibold">
+              Buscar por nome ou telefone
+            </label>
+            <input id="q" name="q" type="search" key={q} defaultValue={q} className="min-h-11 w-64 max-w-full rounded-xl border border-input bg-card px-3 text-sm" />
+          </div>
+          <Button type="submit" className="min-h-11 rounded-full px-5">
+            Buscar
+          </Button>
+        </form>
+      </div>
 
-      {rows.length ? (
-        <>
+      {showOverdue ? (
+        <OverdueList rows={overdue} />
+      ) : rows.length ? (
+        <BulkSelection key={`${event.id}|${status ?? ""}|${q ?? ""}|${page}`} ids={rows.map((r) => r.id)}>
+          {canManage ? <SettledNotice ids={rows.filter((r) => r.status === "pending" && isSettled(r.payment)).map((r) => r.id)} /> : null}
           <DataTable columns={columns} rows={rows} rowKey={(r) => r.id} caption={`Inscrições de ${event.title}`} />
           <Pagination page={page} total={total} basePath="/painel/inscricoes" params={{ evento: event.id, situacao: status, q }} />
-        </>
+          {canManage ? <BulkBar eventId={event.id} stock={festa} /> : null}
+        </BulkSelection>
       ) : (
         <EmptyState
           title={allCount ? "Nenhuma inscrição com esses filtros" : "Nenhuma inscrição ainda"}

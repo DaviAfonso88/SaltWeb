@@ -1,19 +1,15 @@
 "use client";
 
-import { Trash2 } from "lucide-react";
+import { BadgeCheck, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { toast } from "sonner";
 
 import { ConfirmDialog } from "@/components/painel/ConfirmDialog";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Label } from "@/components/ui/label";
-import { formatCurrency, formatDate } from "@/lib/format";
-import { deleteRegistration, setInstallmentPaid, setRegistrationStatus } from "@/lib/registrations/actions";
+import { deleteRegistration, setRegistrationStatus } from "@/lib/registrations/actions";
 
 type Status = "pending" | "confirmed" | "cancelled";
-type Installment = { rotulo: string; valorCentavos: number; pago: boolean; pagoEm?: string };
 
 const STATUS_OPTIONS: { value: Status; label: string }[] = [
   { value: "pending", label: "Pendente" },
@@ -23,40 +19,32 @@ const STATUS_OPTIONS: { value: Status; label: string }[] = [
 
 export function RegistrationActions({
   id,
+  eventId,
   name,
   status,
-  installments,
-  plan,
+  settled,
   canManage,
+  children,
 }: {
   id: string;
+  eventId: string;
   name: string;
   status: Status;
-  installments: Installment[];
-  /** Plano de pagamento (define o título da seção de parcelas). */
-  plan?: string;
+  /** O pagamento já está completo. */
+  settled: boolean;
   canManage: boolean;
+  /** Painel de pagamento, mostrado entre a situação e a exclusão. */
+  children?: React.ReactNode;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const totalCents = installments.reduce((sum, p) => sum + p.valorCentavos, 0);
-  const paidCents = installments.reduce((sum, p) => sum + (p.pago ? p.valorCentavos : 0), 0);
+  const settledPending = status === "pending" && settled;
 
   function changeStatus(next: Status) {
     startTransition(async () => {
       const result = await setRegistrationStatus(id, next);
       if (result.ok) {
         toast.success(result.message ?? "Situação atualizada.");
-        router.refresh();
-      } else toast.error(result.error);
-    });
-  }
-
-  function toggleInstallment(index: number, paid: boolean) {
-    startTransition(async () => {
-      const result = await setInstallmentPaid(id, index, paid);
-      if (result.ok) {
-        toast.success(result.message ?? "Parcela atualizada.");
         router.refresh();
       } else toast.error(result.error);
     });
@@ -83,42 +71,17 @@ export function RegistrationActions({
             </Button>
           ))}
         </div>
+        {settledPending && canManage ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-success-tint px-4 py-3">
+            <p className="text-sm">O pagamento está completo e a inscrição continua pendente.</p>
+            <Button type="button" className="min-h-11 rounded-full" disabled={pending} onClick={() => changeStatus("confirmed")}>
+              <BadgeCheck aria-hidden /> Confirmar inscrição
+            </Button>
+          </div>
+        ) : null}
       </section>
 
-      {installments.length ? (
-        <section aria-labelledby="parcelas-titulo" className="grid gap-3 rounded-2xl border border-border bg-card p-4 sm:p-6">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-            <h2 id="parcelas-titulo" className="font-display text-lg font-semibold">
-              {plan === "credito" ? "Cartão de crédito" : plan === "carne" ? "Carnê" : "Pagamento"}
-            </h2>
-            <p className="text-sm tabular-nums text-text-2">
-              Recebido {formatCurrency(paidCents)} de {formatCurrency(totalCents)}
-            </p>
-          </div>
-          <ul className="grid gap-2">
-            {installments.map((p, i) => {
-              const cid = `parcela-${i}`;
-              return (
-                <li key={`${i}-${p.rotulo}`} className="flex min-h-11 items-center gap-3 rounded-xl border border-border px-3">
-                  <Checkbox
-                    id={cid}
-                    checked={p.pago}
-                    disabled={!canManage || pending}
-                    onCheckedChange={(checked) => toggleInstallment(i, checked === true)}
-                  />
-                  <Label htmlFor={cid} className="flex flex-1 flex-wrap items-center justify-between gap-2 text-sm font-normal">
-                    <span className="first-letter:uppercase">{p.rotulo}</span>
-                    <span className="tabular-nums text-text-2">
-                      {formatCurrency(p.valorCentavos)}
-                      {p.pago && p.pagoEm ? ` · paga em ${formatDate(p.pagoEm)}` : ""}
-                    </span>
-                  </Label>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      ) : null}
+      {children}
 
       {canManage ? (
         <div>
@@ -133,7 +96,7 @@ export function RegistrationActions({
             confirmLabel="Excluir"
             onConfirm={async () => {
               const result = await deleteRegistration(id);
-              if (result.ok) router.push("/painel/inscricoes");
+              if (result.ok) router.push(`/painel/inscricoes?evento=${eventId}`);
               return result;
             }}
           />

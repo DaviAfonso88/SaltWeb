@@ -16,7 +16,7 @@ export function DeleteAllRegistrations({
   eventTitle: string;
   /** Inscrições do evento em qualquer situação. */
   total: number;
-  /** Acampamento: avisa que participantes e fichas de saúde não são excluídos. */
+  /** Acampamento e projeto: avisa que participantes e fichas de saúde não são excluídos. */
   keepsParticipants: boolean;
 }) {
   const one = total === 1;

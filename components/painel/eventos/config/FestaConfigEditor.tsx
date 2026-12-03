@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { AGE_BANDS, FESTA_CATEGORIES, MAX_COMPANIONS, type AgeBand, type FestaCategoria, type FestaConfig } from "@/lib/forms/festa";
 
-import { ConfigErrors, MoneyField, NumberField, type ConfigEditorProps } from "./fields";
+import { ConfigErrors, DateField, MoneyField, NumberField, type ConfigEditorProps } from "./fields";
 
 export function FestaConfigEditor({ value, onChange, errors, disabled }: ConfigEditorProps<FestaConfig>) {
   const set = (patch: Partial<FestaConfig>) => onChange({ ...value, ...patch });
@@ -79,6 +79,14 @@ export function FestaConfigEditor({ value, onChange, errors, disabled }: ConfigE
                 Cobrar o valor de cada pessoa (acompanhantes também pagam)
               </Label>
             </div>
+            <DateField
+              id="festa-vencimento"
+              label="Pagar até"
+              className="sm:max-w-xs"
+              value={value.primeiroVencimento ?? ""}
+              onChange={(primeiroVencimento) => set({ primeiroVencimento })}
+              hint="Depois desta data, quem não pagou aparece como atrasado (quem se inscreve depois ganha o mesmo dia do mês seguinte, nunca depois do evento). Vazio = sem prazo."
+            />
           </>
         ) : null}
       </fieldset>

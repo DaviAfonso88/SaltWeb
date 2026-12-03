@@ -47,6 +47,9 @@ function validatePerson(person: Person, requiresEmail: boolean): Errors {
   return errors;
 }
 
+/** Nomes dos campos que mudaram entre dois estados do formulário. */
+export const changedKeys = <T extends object>(prev: T, next: T) => (Object.keys(next) as (keyof T)[]).filter((k) => prev[k] !== next[k]).map(String);
+
 export type SubmitOutcome =
   | { kind: "ok"; summary: SubmitSummary }
   | { kind: "invalid" }
@@ -65,7 +68,7 @@ export function useRegistration(event: PublicEvent) {
   const model = getFormModel(event.formModel);
 
   /**
-   * `extra` leva campos além da pessoa e das respostas (ex.: ficha de saúde e responsáveis do acampamento):
+   * `extra` leva campos além da pessoa e das respostas (ex.: ficha de saúde e responsáveis):
    * `body` segue no envio e `errors` são erros já validados no navegador.
    */
   async function submit(person: Person, answers: unknown, website: string, extra?: { body: Record<string, unknown>; errors: Errors }): Promise<SubmitOutcome> {
@@ -128,7 +131,17 @@ export function useRegistration(event: PublicEvent) {
     }
   }
 
-  return { errors, setErrors, formError, setFormError, pending, summary, submit };
+  /** O erro de um campo some assim que a pessoa o altera (em formulário longo, erro velho confunde). */
+  function clearErrors(...keys: string[]) {
+    setErrors((prev) => {
+      if (!keys.some((k) => k in prev)) return prev;
+      const next = { ...prev };
+      for (const k of keys) delete next[k];
+      return next;
+    });
+  }
+
+  return { errors, setErrors, clearErrors, formError, setFormError, pending, summary, submit };
 }
 
 export function FormSection({ step, title, description, children }: { step?: number; title: string; description?: string; children: React.ReactNode }) {
@@ -291,7 +304,7 @@ export function SelectInput({
   );
 }
 
-/** Leva o foco ao primeiro campo com erro (o formulário do acampamento é longo). */
+/** Leva o foco ao primeiro campo com erro (os formulários com ficha de saúde são longos). */
 export function focusFirstError(form: HTMLFormElement | null) {
   const target = form?.querySelector<HTMLElement>('[aria-invalid="true"], [data-invalid="true"]');
   if (!target) return;

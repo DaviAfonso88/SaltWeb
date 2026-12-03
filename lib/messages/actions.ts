@@ -43,6 +43,47 @@ export async function setMessageStatus(messageId: string, status: "new" | "read"
   return ok(undefined, `Mensagem marcada como ${LABEL[status]}.`);
 }
 
+/** Registra (ou desfaz) que alguém da equipe respondeu: guarda quem e quando. */
+export async function setMessageAnswered(messageId: string, answered: boolean): Promise<ActionResult> {
+  const auth = await authorizeAction("mensagens.gerenciar");
+  if (!auth.ok) return auth.result;
+  if (!idSchema.safeParse(messageId).success || typeof answered !== "boolean") return fail("Dados inválidos.");
+
+  const db = getDb();
+  const [current] = await db
+    .select({ name: messages.name, status: messages.status, readAt: messages.readAt, answeredAt: messages.answeredAt })
+    .from(messages)
+    .where(eq(messages.id, messageId))
+    .limit(1);
+  if (!current) return fail("Mensagem não encontrada.");
+  if (Boolean(current.answeredAt) === answered) return ok(undefined, answered ? "A mensagem já estava respondida." : "A mensagem já estava aguardando resposta.");
+
+  const now = new Date();
+  await db
+    .update(messages)
+    .set(
+      answered
+        ? {
+            answeredAt: now,
+            answeredBy: auth.user.id,
+            answeredByLabel: auth.user.name,
+            // Quem respondeu leu.
+            ...(current.status === "new" ? { status: "read" as const, readAt: current.readAt ?? now } : null),
+          }
+        : { answeredAt: null, answeredBy: null, answeredByLabel: null },
+    )
+    .where(eq(messages.id, messageId));
+  await logAudit({
+    actor: auth.user,
+    action: "message.answered",
+    entityType: "message",
+    entityId: messageId,
+    summary: `Mensagem de ${current.name} ${answered ? "marcada como respondida" : "voltou a aguardar resposta"}`,
+  });
+  refresh(messageId);
+  return ok(undefined, answered ? "Mensagem marcada como respondida." : "Mensagem voltou a aguardar resposta.");
+}
+
 /** Marca como lida ao abrir, sem auditar (é só leitura). Não faz nada se já não for nova. */
 export async function markMessageRead(messageId: string): Promise<void> {
   const auth = await authorizeAction("mensagens.ver");

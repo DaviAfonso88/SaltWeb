@@ -12,6 +12,7 @@ import { SectionHeading } from "@/components/site/SectionHeading";
 import type { PublicEvent } from "@/lib/events/queries";
 import { describeEventDates } from "@/lib/format";
 import type { FestaAvailability } from "@/lib/forms/availability";
+import { hasFicha } from "@/lib/forms/ficha-config";
 import { CONTACT_EMAIL } from "@/lib/site-info";
 
 type Props = {
@@ -47,7 +48,7 @@ export function EventRegistration({ event, open, availability }: Props) {
         when={describeEventDates(event.startsAt, event.endsAt).long}
         location={event.locationName}
         showPayment={event.formModel === "acampamento" || (event.formModel === "festa" && done.summary.valorFinalCentavos > 0)}
-        healthReceived={event.formModel === "acampamento"}
+        healthReceived={hasFicha(event.formModel)}
       />
     );
   }

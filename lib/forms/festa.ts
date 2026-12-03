@@ -39,6 +39,8 @@ const festaFields = z.object({
   /** Cobra o valor de cada pessoa (titular e acompanhantes), e não por inscrição. */
   valorPorPessoa: z.boolean().default(false),
   faixasEtarias: z.array(z.enum(AGE_BAND_IDS)).min(1, "Marque ao menos uma faixa etária.").default(DEFAULT_AGE_BANDS),
+  /** Primeiro vencimento (AAAA-MM-DD); vale para a contribuição com pagamento. Vazio = sem vencimento automático. */
+  primeiroVencimento: z.union([z.literal(""), z.string().date("Data inválida.")]).default(""),
   /** Total de pessoas no evento, contando acompanhantes; 0 = sem limite. */
   limiteParticipantes: z.number().int().min(0).max(10000).default(0),
   /** Acompanhantes por inscrição; 0 = cada pessoa faz a própria. */
@@ -198,6 +200,7 @@ export const festaModel = defineModel({
     faixasEtarias: DEFAULT_AGE_BANDS,
     limiteParticipantes: 0,
     maxAcompanhantes: 0,
+    primeiroVencimento: "",
     itens: [],
   }),
   answersSchema: buildAnswersSchema,

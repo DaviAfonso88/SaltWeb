@@ -1,9 +1,9 @@
 import { Download, FileUp, Plus } from "lucide-react";
 import Link from "next/link";
-import { z } from "zod";
 
 import { DataTable, type Column } from "@/components/painel/DataTable";
 import { EmptyState } from "@/components/painel/EmptyState";
+import { EventHeader, SectionBar } from "@/components/painel/evento/EventHeader";
 import { PageHeader } from "@/components/painel/PageHeader";
 import { Pagination, parsePage } from "@/components/painel/Pagination";
 import { DeleteAllParticipants, GenerateFromRegistrations } from "@/components/painel/participantes/CampActions";
@@ -11,13 +11,13 @@ import { HealthIndicators } from "@/components/painel/participantes/HealthIndica
 import { StatusBadge } from "@/components/painel/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { can, requirePermission } from "@/lib/auth/guard";
-import { formatDate } from "@/lib/format";
+import { pickEvent } from "@/lib/events/panel";
 import { filterByCondition, getHealthStats } from "@/lib/participants/health";
-import { getCampStats, getFilterOptions, listCampEvents, listParticipants } from "@/lib/participants/queries";
+import { getCampStats, getFilterOptions, listParticipants } from "@/lib/participants/queries";
 
 export const metadata = { title: "Participantes" };
 
-type SearchParams = { evento?: string; q?: string; igreja?: string; cidade?: string; sexo?: string; pendente?: string; saude?: string; condicao?: string; page?: string };
+type SearchParams = { evento?: string; q?: string; igreja?: string; cidade?: string; sexo?: string; pendente?: string; canceladas?: string; saude?: string; condicao?: string; page?: string };
 
 const pad = (n: number) => String(n).padStart(3, "0");
 
@@ -26,6 +26,17 @@ function Stat({ label, value, tone }: { label: string; value: number; tone?: "wa
     <div className="rounded-2xl border border-border bg-card p-4">
       <dt className="text-[13px] text-text-3">{label}</dt>
       <dd className={`m-0 mt-1 font-display text-3xl font-semibold tabular-nums ${tone === "warning" && value > 0 ? "text-warning" : ""}`}>{value}</dd>
+    </div>
+  );
+}
+
+function Notice({ href, link, children }: { href: string; link: string; children: React.ReactNode }) {
+  return (
+    <div className="mb-6 flex flex-wrap items-center justify-between gap-x-4 rounded-2xl border border-border bg-muted px-4 py-2 text-sm">
+      <p className="min-w-0 py-1 text-text-2">{children}</p>
+      <Link href={href} className="inline-flex min-h-11 items-center font-semibold text-purple hover:text-purple-dark">
+        {link}
+      </Link>
     </div>
   );
 }
@@ -63,40 +74,43 @@ export default async function ParticipantsPage({ searchParams }: { searchParams:
   const user = await requirePermission("participantes.ver");
   const sp = await searchParams;
 
-  const camps = await listCampEvents();
-  if (!camps.length) {
+  const { events, event: camp } = await pickEvent(user, "participantes", sp.evento);
+  if (!camp) {
     return (
       <>
         <PageHeader title="Participantes" />
         <EmptyState
-          title="Nenhum acampamento cadastrado"
-          description="Os participantes ficam dentro de um evento com o modelo de formulário Acampamento. Crie ou ajuste um evento para começar."
+          title="Nenhum acampamento ou projeto cadastrado"
+          description="Os participantes ficam dentro de um evento com o modelo de formulário Acampamento ou Projetos. Crie ou ajuste um evento para começar."
           action={
-            <Button asChild className="min-h-11 rounded-full">
-              <Link href="/painel/eventos">Ir para eventos</Link>
-            </Button>
+            can(user, "eventos.gerenciar") ? (
+              <Button asChild className="min-h-11 rounded-full">
+                <Link href="/painel/eventos">Ir para eventos</Link>
+              </Button>
+            ) : undefined
           }
         />
       </>
     );
   }
 
-  const camp = (z.string().uuid().safeParse(sp.evento).success ? camps.find((c) => c.id === sp.evento) : undefined) ?? camps[0];
   const q = sp.q?.trim().slice(0, 100) || undefined;
   const sex = sp.sexo === "M" || sp.sexo === "F" ? sp.sexo : undefined;
   const church = sp.igreja?.slice(0, 160) || undefined;
   const city = sp.cidade?.slice(0, 120) || undefined;
   const pending = sp.pendente === "1";
+  // Lista à parte: quem teve a inscrição cancelada fica guardado, fora dos números e da lista normal.
+  const cancelled = sp.canceladas === "1";
   const page = parsePage(sp.page);
 
   const canHealth = can(user, "participantes.saude.ver");
-  const showHealth = canHealth && sp.saude === "1";
+  const showHealth = canHealth && !cancelled && sp.saude === "1";
   const condition = showHealth ? sp.condicao?.trim().slice(0, 80) || undefined : undefined;
 
   const [stats, options, { rows, total }, healthStats, byCondition] = await Promise.all([
     getCampStats(camp.id),
-    getFilterOptions(camp.id),
-    listParticipants({ eventId: camp.id, q, church, city, sex, pendingGuardian: pending, page }),
+    getFilterOptions(camp.id, cancelled),
+    listParticipants({ eventId: camp.id, q, church, city, sex, pendingGuardian: pending, cancelled, page }),
     showHealth ? getHealthStats(camp.id, user) : Promise.resolve(null),
     showHealth && condition ? filterByCondition(camp.id, condition, user) : Promise.resolve(null),
   ]);
@@ -112,6 +126,8 @@ export default async function ParticipantsPage({ searchParams }: { searchParams:
     if (church) p.set("igreja", church);
     if (city) p.set("cidade", city);
     if (sex) p.set("sexo", sex);
+    if (pending) p.set("pendente", "1");
+    if (cancelled) p.set("canceladas", "1");
     if (withHealth) p.set("saude", "1");
     return `/api/painel/participantes/export?${p.toString()}`;
   };
@@ -127,7 +143,7 @@ export default async function ParticipantsPage({ searchParams }: { searchParams:
           <Link href={`/painel/participantes/${r.id}`} className="font-semibold text-foreground underline-offset-2 hover:underline">
             {r.name}
           </Link>
-          {r.pendingGuardian ? <StatusBadge tone="warning">Sem responsável</StatusBadge> : null}
+          {cancelled ? <StatusBadge>Inscrição cancelada</StatusBadge> : r.pendingGuardian ? <StatusBadge tone="warning">Sem responsável</StatusBadge> : null}
         </div>
       ),
     },
@@ -161,21 +177,27 @@ export default async function ParticipantsPage({ searchParams }: { searchParams:
 
   return (
     <>
-      <PageHeader title="Participantes" description={`${camp.title} · ${formatDate(camp.startsAt)}`} actions={actions} />
+      <EventHeader user={user} events={events} event={camp} section="participantes" />
+      <SectionBar
+        description={cancelled ? "Quem teve a inscrição cancelada. O cadastro e a ficha ficam guardados." : "Quem vai participar, com responsáveis e ficha de saúde."}
+        actions={cancelled ? undefined : actions}
+      />
+
+      {cancelled ? (
+        <Notice href={`/painel/participantes?evento=${camp.id}`} link="Voltar à lista de participantes">
+          Estas pessoas não entram nas listas nem nos números. Se a inscrição for reativada, elas voltam sozinhas, com tudo o que já tinham preenchido.
+        </Notice>
+      ) : stats.cancelled ? (
+        <Notice href={`/painel/participantes?evento=${camp.id}&canceladas=1`} link={stats.cancelled === 1 ? "Ver essa pessoa" : "Ver essas pessoas"}>
+          {stats.cancelled === 1
+            ? "1 pessoa com inscrição cancelada está fora desta lista. A ficha dela continua guardada."
+            : `${stats.cancelled} pessoas com inscrição cancelada estão fora desta lista. As fichas delas continuam guardadas.`}
+        </Notice>
+      ) : null}
 
       <form method="get" className="mb-6 flex flex-wrap items-end gap-3">
-        <div className="grid gap-1.5">
-          <label htmlFor="evento" className="text-sm font-semibold">
-            Acampamento
-          </label>
-          <select id="evento" name="evento" defaultValue={camp.id} className="min-h-11 rounded-xl border border-input bg-card px-3 text-sm">
-            {camps.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.title} ({c.total})
-              </option>
-            ))}
-          </select>
-        </div>
+        <input type="hidden" name="evento" value={camp.id} />
+        {cancelled ? <input type="hidden" name="canceladas" value="1" /> : null}
         <div className="grid gap-1.5">
           <label htmlFor="q" className="text-sm font-semibold">
             Buscar por nome, CPF ou telefone
@@ -224,20 +246,24 @@ export default async function ParticipantsPage({ searchParams }: { searchParams:
         </button>
       </form>
 
-      <dl className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label="Participantes" value={stats.total} />
-        <Stat label="Masculino" value={stats.male} />
-        <Stat label="Feminino" value={stats.female} />
-        <Stat label="Menores sem responsável" value={stats.pendingGuardian} tone="warning" />
-      </dl>
+      {cancelled ? null : (
+        <>
+          <dl className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+            <Stat label="Participantes" value={stats.total} />
+            <Stat label="Masculino" value={stats.male} />
+            <Stat label="Feminino" value={stats.female} />
+            <Stat label="Menores sem responsável" value={stats.pendingGuardian} tone="warning" />
+          </dl>
 
-      <div className="mb-8 grid gap-3 md:grid-cols-3">
-        <Bars title="Faixa etária" unit="anos" items={stats.ageBands.map((b) => ({ name: b.band === "sem" ? "Sem data de nascimento" : b.band, total: b.total }))} />
-        <Bars title="Igrejas" items={stats.churches} />
-        <Bars title="Cidades" items={stats.cities} />
-      </div>
+          <div className="mb-8 grid gap-3 md:grid-cols-3">
+            <Bars title="Faixa etária" unit="anos" items={stats.ageBands.map((b) => ({ name: b.band === "sem" ? "Sem data de nascimento" : b.band, total: b.total }))} />
+            <Bars title="Igrejas" items={stats.churches} />
+            <Bars title="Cidades" items={stats.cities} />
+          </div>
+        </>
+      )}
 
-      {canHealth ? (
+      {canHealth && !cancelled ? (
         <HealthIndicators
           stats={healthStats}
           byCondition={byCondition}
@@ -275,7 +301,10 @@ export default async function ParticipantsPage({ searchParams }: { searchParams:
               ) : null}
             </>
           ) : null}
-          {canDelete && stats.total > 0 ? <DeleteAllParticipants eventId={camp.id} title={camp.title} total={stats.total} /> : null}
+          {/* Excluir todos apaga também os guardados por inscrição cancelada: o número mostrado conta os dois. */}
+          {canDelete && !cancelled && stats.total + stats.cancelled > 0 ? (
+            <DeleteAllParticipants eventId={camp.id} title={camp.title} total={stats.total + stats.cancelled} cancelled={stats.cancelled} />
+          ) : null}
         </div>
       </div>
 
@@ -286,7 +315,7 @@ export default async function ParticipantsPage({ searchParams }: { searchParams:
             page={page}
             total={total}
             basePath="/painel/participantes"
-            params={{ evento: camp.id, q, igreja: church, cidade: city, sexo: sex, pendente: pending ? "1" : undefined, saude: showHealth ? "1" : undefined }}
+            params={{ evento: camp.id, q, igreja: church, cidade: city, sexo: sex, pendente: pending ? "1" : undefined, canceladas: cancelled ? "1" : undefined, saude: showHealth ? "1" : undefined }}
           />
         </>
       ) : (

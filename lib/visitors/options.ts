@@ -1,4 +1,4 @@
-import { whatsappUrlForPhone } from "@/lib/text";
+import { whatsappGreetingUrl } from "@/lib/text";
 
 /** Grupos do discipulado (Planejamento SALT 2026), para encaminhar o visitante ao líder certo. */
 export const AGE_GROUPS = [
@@ -41,7 +41,4 @@ export const howFoundLabel = (value: string | null) => labelOf(HOW_FOUND, value)
 export const interestLabels = (values: string[]) => values.map((v) => labelOf(INTERESTS, v));
 
 /** Link do WhatsApp com uma saudação pronta; `null` se o número não parece brasileiro com DDD. */
-export function visitorWhatsappUrl(phone: string, name: string): string | null {
-  const first = name.trim().split(/\s+/)[0] ?? "";
-  return whatsappUrlForPhone(phone, `Oi, ${first}! Tudo bem? Aqui é da Juventude SALT.`);
-}
+export const visitorWhatsappUrl = (phone: string, name: string) => whatsappGreetingUrl(phone, name);

@@ -1,9 +1,12 @@
-import { and, asc, count, eq, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, not, sql } from "drizzle-orm";
 
 import { logAudit } from "@/lib/audit";
 import { can, type SessionUser } from "@/lib/auth/guard";
 import { getDb } from "@/lib/db";
 import { events, participantHealth, participants } from "@/lib/db/schema";
+import { FICHA_MODELS } from "@/lib/forms/ficha-config";
+
+import { registrationCancelled } from "./queries";
 
 // Único módulo (além das ações de escrita) que lê `participant_health`.
 // Toda função exige `participantes.saude.ver` e registra a consulta na auditoria.
@@ -66,7 +69,7 @@ export type HealthListItem = { id: string; number: number; name: string; details
 
 const hasItems = (list: string[] | null | undefined) => Boolean(list && list.length);
 
-/** Indicadores de saúde de um acampamento, com os nomes por categoria (auditoria nominal). */
+/** Indicadores de saúde de um evento, com os nomes por categoria (auditoria nominal). Inscrição cancelada não entra. */
 export async function getHealthStats(eventId: string, user: SessionUser) {
   assertCanViewHealth(user);
   const db = getDb();
@@ -74,7 +77,7 @@ export async function getHealthStats(eventId: string, user: SessionUser) {
     .select({ id: participants.id, number: participants.number, name: participants.name, health: participantHealth })
     .from(participantHealth)
     .innerJoin(participants, eq(participants.id, participantHealth.participantId))
-    .where(eq(participants.eventId, eventId))
+    .where(and(eq(participants.eventId, eventId), not(registrationCancelled)))
     .orderBy(asc(participants.nameKey));
 
   const pick = (include: (h: Health) => boolean, detail: (h: Health) => string[]): HealthListItem[] =>
@@ -91,7 +94,7 @@ export async function getHealthStats(eventId: string, user: SessionUser) {
     action: "participant.health_stats_view",
     entityType: "event",
     entityId: eventId,
-    summary: "Indicadores de saúde do acampamento visualizados (com nomes)",
+    summary: "Indicadores de saúde do evento visualizados (com nomes)",
     metadata: { allergies: allergies.length, medications: medications.length, dietary: dietary.length, conditions: conditions.length, specialNeeds: specialNeeds.length },
   });
 
@@ -109,7 +112,7 @@ export async function filterByCondition(eventId: string, condition: string, user
     .select({ id: participants.id, number: participants.number, name: participants.name, conditions: participantHealth.conditions })
     .from(participantHealth)
     .innerJoin(participants, eq(participants.id, participantHealth.participantId))
-    .where(and(eq(participants.eventId, eventId), sql`exists (select 1 from unnest(${participantHealth.conditions}) as c where c ilike ${likePattern(value)})`))
+    .where(and(eq(participants.eventId, eventId), not(registrationCancelled), sql`exists (select 1 from unnest(${participantHealth.conditions}) as c where c ilike ${likePattern(value)})`))
     .orderBy(asc(participants.nameKey));
 
   await logAudit({
@@ -128,7 +131,8 @@ const RETENTION_DAYS = 60;
 const likePattern = (text: string) => `%${text.replace(/[\\%_]/g, "\\$&")}%`;
 
 /**
- * Acampamentos encerrados há mais de 60 dias que ainda guardam fichas de saúde.
+ * Acampamentos e projetos encerrados há mais de 60 dias que ainda guardam fichas de saúde.
+ * Conta também as de inscrições canceladas: continuam guardadas e também precisam ser excluídas.
  * Devolve só contagens (nenhum dado de saúde), por isso não exige a permissão de saúde.
  */
 export async function listRetentionWarnings() {
@@ -142,7 +146,7 @@ export async function listRetentionWarnings() {
     .from(events)
     .innerJoin(participants, eq(participants.eventId, events.id))
     .innerJoin(participantHealth, eq(participantHealth.participantId, participants.id))
-    .where(and(eq(events.formModel, "acampamento"), sql`coalesce(${events.endsAt}, ${events.startsAt}) < now() - make_interval(days => ${RETENTION_DAYS})`))
+    .where(and(inArray(events.formModel, [...FICHA_MODELS]), sql`coalesce(${events.endsAt}, ${events.startsAt}) < now() - make_interval(days => ${RETENTION_DAYS})`))
     .groupBy(events.id)
     .orderBy(asc(events.startsAt));
   return rows.map((r) => ({ ...r, endedAt: new Date(r.endedAt) }));
@@ -150,13 +154,14 @@ export async function listRetentionWarnings() {
 
 export type RetentionWarning = Awaited<ReturnType<typeof listRetentionWarnings>>[number];
 
-/** Resumo de saúde por participante, para a exportação com saúde. A rota que chama registra a auditoria. */
-export async function getHealthSummaries(eventId: string, user: SessionUser) {
+/** Fichas dos participantes da exportação com saúde (só eles são lidos). A rota que chama registra a auditoria. */
+export async function getHealthSummaries(eventId: string, participantIds: string[], user: SessionUser) {
   assertCanViewHealth(user);
+  if (!participantIds.length) return new Map<string, Health>();
   const rows = await getDb()
     .select({ id: participants.id, health: participantHealth })
     .from(participantHealth)
     .innerJoin(participants, eq(participants.id, participantHealth.participantId))
-    .where(eq(participants.eventId, eventId));
+    .where(and(eq(participants.eventId, eventId), inArray(participants.id, participantIds)));
   return new Map(rows.map((r) => [r.id, r.health]));
 }

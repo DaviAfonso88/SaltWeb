@@ -1,8 +1,11 @@
-import { and, count, desc, eq, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, getTableColumns, type SQL } from "drizzle-orm";
 
 import { PAGE_SIZE } from "@/components/painel/Pagination";
 import { getDb } from "@/lib/db";
-import { visitors, type Visitor } from "@/lib/db/schema";
+import { contactFollowups, users, visitors, type Visitor } from "@/lib/db/schema";
+import type { OwnerFilter } from "@/lib/followup/options";
+import { ownerWhere } from "@/lib/followup/queries";
+import { searchWhere } from "@/lib/search/match";
 
 import type { AgeGroup } from "./options";
 
@@ -15,22 +18,26 @@ export async function countNewVisitors(): Promise<number> {
   return total;
 }
 
-export async function listVisitors(params: { status?: VisitorStatus; group?: AgeGroup; page: number }) {
+export async function listVisitors(params: { status?: VisitorStatus; group?: AgeGroup; owner?: OwnerFilter; userId: string; q?: string; page: number }) {
   const db = getDb();
   const filters: SQL[] = [];
   if (params.status) filters.push(eq(visitors.status, params.status));
   if (params.group) filters.push(eq(visitors.ageGroup, params.group));
+  if (params.owner) filters.push(ownerWhere(params.owner, params.userId));
+  if (params.q) filters.push(searchWhere(params.q, [visitors.name, visitors.neighborhood], [visitors.whatsapp]));
   const where = filters.length ? and(...filters) : undefined;
 
   const [rows, [{ total }]] = await Promise.all([
     db
-      .select()
+      .select({ ...getTableColumns(visitors), assigneeName: users.name, nextStep: contactFollowups.nextStep, followUpOn: contactFollowups.followUpOn })
       .from(visitors)
+      .leftJoin(contactFollowups, eq(contactFollowups.visitorId, visitors.id))
+      .leftJoin(users, eq(users.id, contactFollowups.assigneeId))
       .where(where)
       .orderBy(desc(visitors.createdAt))
       .limit(PAGE_SIZE)
       .offset((params.page - 1) * PAGE_SIZE),
-    db.select({ total: count() }).from(visitors).where(where),
+    db.select({ total: count() }).from(visitors).leftJoin(contactFollowups, eq(contactFollowups.visitorId, visitors.id)).where(where),
   ]);
   return { rows, total };
 }

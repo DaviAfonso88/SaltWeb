@@ -11,6 +11,8 @@ import { cn } from "@/lib/utils";
 export type Column<T> = {
   key: string;
   header: string;
+  /** Conteúdo do cabeçalho na tabela, no lugar do texto (ex.: marcar todas). No celular vale o texto. */
+  head?: React.ReactNode;
   cell: (row: T) => React.ReactNode;
   className?: string;
   /** Oculta a coluna no cartão móvel (ex.: ações ficam sempre visíveis). */
@@ -38,7 +40,7 @@ export function DataTable<T>({
             <TableRow>
               {columns.map((c) => (
                 <TableHead key={c.key} className={c.className}>
-                  {c.header}
+                  {c.head ?? c.header}
                 </TableHead>
               ))}
             </TableRow>

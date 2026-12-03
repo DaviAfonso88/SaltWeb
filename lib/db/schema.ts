@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   customType,
   date,
   index,
@@ -212,6 +213,10 @@ export const messages = pgTable(
     emailSentAt: timestamp("email_sent_at", { withTimezone: true }),
     emailError: text("email_error"),
     readAt: timestamp("read_at", { withTimezone: true }),
+    /** Vazio = ninguém respondeu ainda (ler a mensagem não conta como resposta). */
+    answeredAt: timestamp("answered_at", { withTimezone: true }),
+    answeredBy: uuid("answered_by").references(() => users.id, { onDelete: "set null" }),
+    answeredByLabel: text("answered_by_label"),
     createdAt: createdAt(),
   },
   (t) => [index("messages_status_idx").on(t.status, t.createdAt.desc())],
@@ -247,6 +252,50 @@ export const visitors = pgTable(
   ],
 );
 
+// ---------------------------------------------------------------- acompanhamento
+// Tabelas à parte: os formulários públicos gravam em `visitors` e `messages` e não dependem destas.
+
+/** Quem cuida de um visitante ou de uma mensagem e o que vem depois. Opções em lib/followup/options.ts. */
+export const contactFollowups = pgTable(
+  "contact_followups",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    visitorId: uuid("visitor_id")
+      .unique()
+      .references(() => visitors.id, { onDelete: "cascade" }),
+    messageId: uuid("message_id")
+      .unique()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    assigneeId: uuid("assignee_id").references(() => users.id, { onDelete: "set null" }),
+    nextStep: text("next_step"),
+    followUpOn: date("follow_up_on"),
+    updatedByLabel: text("updated_by_label"),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("contact_followups_one_target", sql`num_nonnulls(${t.visitorId}, ${t.messageId}) = 1`),
+    index("contact_followups_assignee_idx").on(t.assigneeId),
+  ],
+);
+
+export const contactNotes = pgTable(
+  "contact_notes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    visitorId: uuid("visitor_id").references(() => visitors.id, { onDelete: "cascade" }),
+    messageId: uuid("message_id").references(() => messages.id, { onDelete: "cascade" }),
+    body: text("body").notNull(),
+    authorId: uuid("author_id").references(() => users.id, { onDelete: "set null" }),
+    authorLabel: text("author_label"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("contact_notes_one_target", sql`num_nonnulls(${t.visitorId}, ${t.messageId}) = 1`),
+    index("contact_notes_visitor_idx").on(t.visitorId, t.createdAt),
+    index("contact_notes_message_idx").on(t.messageId, t.createdAt),
+  ],
+);
+
 // ---------------------------------------------------------------- inscrições
 export type RegistrationPayment = {
   lote?: string;
@@ -254,7 +303,17 @@ export type RegistrationPayment = {
   valorFinalCentavos: number;
   plano?: string;
   forma?: string;
-  parcelas: { rotulo: string; valorCentavos: number; pago: boolean; pagoEm?: string }[];
+  parcelas: {
+    rotulo: string;
+    valorCentavos: number;
+    /** Quitada. Parcial: `false` com `recebimentos` que não chegam ao valor. */
+    pago: boolean;
+    pagoEm?: string;
+    /** Vencimento definido à mão (AAAA-MM-DD); sem ele, vale o calendário do evento. */
+    vence?: string;
+    /** Cada entrada de dinheiro: quanto, como, quando e quem deu a baixa. Baixas antigas não têm. */
+    recebimentos?: { valorCentavos: number; forma: string | null; em: string; por: string }[];
+  }[];
 };
 
 export const registrations = pgTable(
@@ -297,12 +356,39 @@ export const eventExpenses = pgTable(
     amountCents: integer("amount_cents").notNull(),
     paidBy: text("paid_by"),
     spentOn: date("spent_on"),
+    category: text("category"),
+    /** Quem pagou (`paidBy`) pôs dinheiro do próprio bolso e precisa receber de volta. */
+    needsReimbursement: boolean("needs_reimbursement").notNull().default(false),
+    reimbursedAt: timestamp("reimbursed_at", { withTimezone: true }),
+    reimbursedByLabel: text("reimbursed_by_label"),
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
     createdByLabel: text("created_by_label"),
     createdAt: createdAt(),
   },
   (t) => [index("event_expenses_event_idx").on(t.eventId, t.createdAt)],
 );
+
+/** Comprovante (foto ou PDF) de um gasto; servido só a quem tem `gastos.ver`. */
+export const expenseReceipts = pgTable("expense_receipts", {
+  expenseId: uuid("expense_id")
+    .primaryKey()
+    .references(() => eventExpenses.id, { onDelete: "cascade" }),
+  fileName: text("file_name").notNull(),
+  mime: text("mime").notNull(),
+  size: integer("size").notNull(),
+  data: bytea("data").notNull(),
+  createdAt: createdAt(),
+});
+
+/** Quanto o evento pretende gastar. */
+export const eventBudgets = pgTable("event_budgets", {
+  eventId: uuid("event_id")
+    .primaryKey()
+    .references(() => events.id, { onDelete: "cascade" }),
+  amountCents: integer("amount_cents").notNull(),
+  updatedByLabel: text("updated_by_label"),
+  updatedAt: updatedAt(),
+});
 
 // ---------------------------------------------------------------- participantes
 export const importBatches = pgTable("import_batches", {
@@ -390,6 +476,16 @@ export const participantGuardians = pgTable(
   },
   (t) => [index("guardians_participant_idx").on(t.participantId)],
 );
+
+/** Presença no dia do evento: existe a linha, a pessoa chegou. */
+export const participantCheckins = pgTable("participant_checkins", {
+  participantId: uuid("participant_id")
+    .primaryKey()
+    .references(() => participants.id, { onDelete: "cascade" }),
+  checkedInAt: timestamp("checked_in_at", { withTimezone: true }).notNull().defaultNow(),
+  checkedInBy: uuid("checked_in_by").references(() => users.id, { onDelete: "set null" }),
+  checkedInByLabel: text("checked_in_by_label"),
+});
 
 /** Dado sensível: consultado apenas por lib/participants/health.ts. */
 export const participantHealth = pgTable("participant_health", {

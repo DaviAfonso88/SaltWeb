@@ -93,6 +93,44 @@ export function NumberField({
   );
 }
 
+/** Data opcional (AAAA-MM-DD; vazio = sem data). */
+export function DateField({
+  id,
+  label,
+  value,
+  onChange,
+  hint,
+  className,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  hint?: string;
+  className?: string;
+}) {
+  return (
+    <div className={cn("grid gap-1.5", className)}>
+      <Label htmlFor={id} className="text-sm font-semibold">
+        {label}
+      </Label>
+      <Input
+        id={id}
+        type="date"
+        aria-describedby={hint ? `${id}-dica` : undefined}
+        className="min-h-11 rounded-xl bg-card"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      {hint ? (
+        <p id={`${id}-dica`} className="text-xs text-text-3">
+          {hint}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 export function ConfigErrors({ errors }: { errors?: string[] }) {
   if (!errors?.length) return null;
   return (

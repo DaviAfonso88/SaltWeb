@@ -3,6 +3,7 @@ import { asc, eq, inArray } from "drizzle-orm";
 import type { SessionUser } from "@/lib/auth/guard";
 import { getDb } from "@/lib/db";
 import { events, participantGuardians } from "@/lib/db/schema";
+import { hasFicha } from "@/lib/forms/ficha-config";
 import type { ExportTable } from "@/lib/registrations/export";
 import { slugify } from "@/lib/text";
 
@@ -20,7 +21,7 @@ const join = (items: string[]) => items.join("; ");
 export async function buildParticipantExport(filters: ParticipantExportFilters, healthUser: SessionUser | null): Promise<(ExportTable & { includesHealth: boolean }) | null> {
   const db = getDb();
   const [event] = await db.select({ title: events.title, formModel: events.formModel }).from(events).where(eq(events.id, filters.eventId)).limit(1);
-  if (!event || event.formModel !== "acampamento") return null;
+  if (!event || !hasFicha(event.formModel)) return null;
 
   const people = await listParticipantsForExport(filters);
   const ids = people.map((p) => p.id);
@@ -29,7 +30,7 @@ export async function buildParticipantExport(filters: ParticipantExportFilters, 
     : [];
   const guardiansOf = new Map<string, string[]>();
   for (const g of guardians) guardiansOf.set(g.participantId, [...(guardiansOf.get(g.participantId) ?? []), `${g.name} (${g.relationship}) ${g.phone}`]);
-  const health = healthUser ? await getHealthSummaries(filters.eventId, healthUser) : null;
+  const health = healthUser ? await getHealthSummaries(filters.eventId, ids, healthUser) : null;
 
   const headers = ["Nº", "Nome", "Sexo", "Idade", "Nascimento", "CPF", "Igreja", "Cidade", "Celular", "WhatsApp", "E-mail", "Responsáveis", "Contato de emergência"];
   if (health) headers.push("Tipo sanguíneo", "Alergias", "Medicamentos", "Condições", "Restrições alimentares", "Necessidades especiais", "Perguntas adicionais");
@@ -65,7 +66,7 @@ export async function buildParticipantExport(filters: ParticipantExportFilters, 
     ];
   });
 
-  const active = [filters.q && `busca "${filters.q}"`, filters.church && `igreja ${filters.church}`, filters.city && `cidade ${filters.city}`, filters.sex && `sexo ${filters.sex}`].filter(Boolean);
+  const active = [filters.q && `busca "${filters.q}"`, filters.church && `igreja ${filters.church}`, filters.city && `cidade ${filters.city}`, filters.sex && `sexo ${filters.sex}`, filters.pendingGuardian && "menores sem responsável", filters.cancelled && "inscrição cancelada"].filter(Boolean);
   return {
     title: `Participantes: ${event.title}`,
     subtitle: `${rows.length} participante(s)${active.length ? ` · filtros: ${active.join(", ")}` : ""}${health ? " · inclui dados de saúde (confidencial)" : ""}`,

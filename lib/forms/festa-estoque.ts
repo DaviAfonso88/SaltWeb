@@ -11,7 +11,7 @@ export type StockLine<R> = {
   usado: number;
   escolhas: StockChoice<R>[];
   restante: number;
-  /** Acima do configurado (quantidade reduzida depois ou inscrição cancelada que foi reativada). */
+  /** Acima do configurado (quantidade reduzida no evento depois das escolhas). */
   excedente: number;
 };
 
