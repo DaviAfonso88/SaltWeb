@@ -17,6 +17,7 @@ export function FestaConfigEditor({ value, onChange, errors, disabled }: ConfigE
   // Eventos salvos antes destes campos existirem não os têm.
   const bands: AgeBand[] = value.faixasEtarias ?? ["12-17", "18-35"];
   const acceptsValue = value.aceitaValor ?? true;
+  const acceptsNoContribution = value.aceitaNaoContribuir ?? true;
   const toggleBand = (id: AgeBand, checked: boolean) =>
     set({ faixasEtarias: AGE_BANDS.map((b) => b.id).filter((b) => (b === id ? checked : bands.includes(b))) });
 
@@ -80,6 +81,25 @@ export function FestaConfigEditor({ value, onChange, errors, disabled }: ConfigE
             </div>
           </>
         ) : null}
+      </fieldset>
+
+      <fieldset className="grid gap-1" disabled={disabled}>
+        <legend className="mb-1 text-sm font-semibold">Quem não pode contribuir</legend>
+        <div className="flex min-h-11 items-center gap-3">
+          <Checkbox
+            id="festa-nao-contribui"
+            aria-describedby="festa-nao-contribui-dica"
+            checked={acceptsNoContribution}
+            onCheckedChange={(checked) => set({ aceitaNaoContribuir: checked === true })}
+          />
+          <Label htmlFor="festa-nao-contribui" className="flex min-h-11 flex-1 cursor-pointer items-center text-sm font-normal">
+            Mostrar no formulário a opção “Não consigo contribuir agora”
+          </Label>
+        </div>
+        <p id="festa-nao-contribui-dica" className="text-xs text-text-3">
+          Desmarcada, toda inscrição precisa escolher uma contribuição. Quando os itens e as vagas em valor acabam, o site não aceita novas
+          inscrições até o estoque ser reabastecido.
+        </p>
       </fieldset>
 
       <fieldset className="grid gap-3" disabled={disabled}>

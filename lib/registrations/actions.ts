@@ -247,8 +247,12 @@ export async function updateFestaRegistration(registrationId: string, input: unk
     const model = getFormModel(event?.formModel);
     if (!current || !event || model?.id !== "festa") return fail("Só inscrições de eventos de confraternização podem ser editadas aqui.");
 
-    // Quem já contribuía com pagamento pode continuar, mesmo que o evento tenha deixado de oferecer.
-    const formConfig = wantsValue(current.answers) ? { ...event.formConfig, aceitaValor: true } : event.formConfig;
+    // Quem já contribuía com pagamento (ou já não contribuía) pode continuar assim, mesmo que o evento tenha deixado de oferecer.
+    const formConfig = {
+      ...event.formConfig,
+      ...(wantsValue(current.answers) ? { aceitaValor: true } : null),
+      ...(current.answers.observacao === "nao_consigo" ? { aceitaNaoContribuir: true } : null),
+    };
     const parsed = model.parseAnswers(formConfig, input ?? {});
     if (!parsed.success) return fromZodError(parsed.error);
     // Passa pelo JSON para descartar campos indefinidos, como o banco guardaria.
