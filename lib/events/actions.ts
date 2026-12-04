@@ -11,6 +11,7 @@ import { expireTag, TAGS } from "@/lib/cache-tags";
 import { getDb } from "@/lib/db";
 import { eventExpenses, events, participants, registrations } from "@/lib/db/schema";
 import { fromSaoPauloInput } from "@/lib/format";
+import { getFestaAvailability } from "@/lib/forms/availability";
 import { festaConfigSchema, MAX_UNITS } from "@/lib/forms/festa";
 import { getFormModel } from "@/lib/forms/registry";
 import { slugify } from "@/lib/text";
@@ -320,16 +321,18 @@ export async function setRegistrationOpen(eventId: string, open: boolean): Promi
 const restockSchema = z.object({
   eventId: z.string().uuid(),
   item: z.string().min(1).max(60),
+  operacao: z.enum(["acrescentar", "retirar"]),
   unidades: z
-    .number({ message: "Informe quantas unidades entraram." })
+    .number({ message: "Informe quantas unidades." })
     .int("Use um número inteiro.")
     .min(1, "Informe ao menos 1 unidade.")
     .max(MAX_UNITS, `No máximo ${MAX_UNITS} por vez.`),
 });
 
 /**
- * Soma unidades a um item da Confraternização. O que resta continua sendo calculado das inscrições,
- * então a baixa automática segue valendo para as próximas.
+ * Acrescenta ou retira unidades de um item da Confraternização. O que resta continua sendo calculado
+ * das inscrições, então a baixa automática segue valendo para as próximas. Só dá para retirar o que
+ * ninguém escolheu.
  */
 export async function restockFestaItem(input: z.input<typeof restockSchema>): Promise<ActionResult> {
   const auth = await authorizeAction("eventos.gerenciar");
@@ -337,7 +340,8 @@ export async function restockFestaItem(input: z.input<typeof restockSchema>): Pr
 
   const parsed = restockSchema.safeParse(input);
   if (!parsed.success) return fromZodError(parsed.error);
-  const { eventId, item, unidades } = parsed.data;
+  const { eventId, item, operacao, unidades } = parsed.data;
+  const removing = operacao === "retirar";
 
   const db = getDb();
   const result = await db.transaction(async (tx): Promise<ActionResult<{ title: string; slug: string; from: number; to: number }>> => {
@@ -350,9 +354,21 @@ export async function restockFestaItem(input: z.input<typeof restockSchema>): Pr
     const current = config.data.itens.find((i) => i.nome === item);
     if (!current) return fail("Este item não está mais no formulário do evento. Recarregue a página.");
 
-    const to = current.quantidade + unidades;
+    if (removing) {
+      // Conferido dentro da trava: uma inscrição que acabou de entrar já conta.
+      const availability = await getFestaAvailability(eventId, event.formConfig, tx);
+      const free = availability.itens.find((i) => i.nome === item)?.restante ?? 0;
+      if (unidades > free) {
+        const message = free
+          ? `Só dá para retirar até ${free}: o restante já foi escolhido.`
+          : "Não há unidades livres para retirar: todas já foram escolhidas.";
+        return fail(message, { fieldErrors: { unidades: [message] } });
+      }
+    }
+
+    const to = current.quantidade + (removing ? -unidades : unidades);
     const itens = config.data.itens.map((i) => (i.nome === item ? { ...i, quantidade: to } : i));
-    // A versão sobe para uma edição do evento aberta em outra aba não desfazer o reabastecimento.
+    // A versão sobe para uma edição do evento aberta em outra aba não desfazer a mudança.
     await tx
       .update(events)
       .set({ formConfig: { ...event.formConfig, itens }, version: event.version + 1, updatedAt: new Date() })
@@ -364,11 +380,11 @@ export async function restockFestaItem(input: z.input<typeof restockSchema>): Pr
   const { title, slug, from, to } = result.data!;
   await logAudit({
     actor: auth.user,
-    action: "event.restock",
+    action: removing ? "event.stock_reduce" : "event.restock",
     entityType: "event",
     entityId: eventId,
-    summary: `Estoque reabastecido em "${title}": ${item} de ${from} para ${to}`,
-    metadata: { item, added: unidades, from, to },
+    summary: `Estoque ${removing ? "reduzido" : "reabastecido"} em "${title}": ${item} de ${from} para ${to}`,
+    metadata: { item, [removing ? "removed" : "added"]: unidades, from, to },
   });
   expireTag(TAGS.eventos);
   revalidatePath("/painel");
